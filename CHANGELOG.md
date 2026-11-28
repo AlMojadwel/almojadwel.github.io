@@ -1,5 +1,35 @@
 # Changelog — Smart Scheduler (المُجدول)
 
+## [2.3.5] — 2026-11-28
+
+### Bug Fix (Explore Alternative Span — Try 1 Day Less / More)
+- **Fixed Warm-Start Span Lock on "Try 1 Day Less / More" (`js/app.js`, `js/solver_client.js`):**
+  - Previously, when a warm-start schedule was loaded, `solver_client.js` extended `activeNumDays` to cover the warm-start's last date, causing both **Try 1 Day Less** and **Try 1 Day More** to revert to the exact same span.
+  - Now `Try 1 Day Less` bypasses the longer warm-start schedule for that run (`skipWarmStartOnce`), and both buttons compute `targetExtra` directly from the actual `eligible_date_count - min_span_found` (with max extra span raised to 30 days) and display the current end date in the span bar.
+
+## [2.3.4] — 2026-11-28
+
+### Session Persistence & Refresh Protection
+- **Auto-Saved Active Session with 14-Day Auto-Expiration (`js/app.js`):**
+  - Automatically persists active session data (student registrations, courses, conflicts, manual overrides, same-day groups, holidays, calendar dates, compared schedules, and active tab) in `localStorage` so refreshing or reopening the browser restores your work instantly.
+  - Automatically expires and clears the session after **14 days of inactivity**, ensuring a clean slate when starting a new semester months later, while keeping saved course difficulties and platform defaults intact.
+- **Clear Session Control in Settings Modal (`index.html`, `js/app.js`):** Added a dedicated **🗑️ Clear Current Session (Start Fresh)** section inside the **💾 Settings** modal (keeping the main UI uncluttered).
+- **Active Search Refresh Guard (`js/app.js`):** Added a `beforeunload` confirmation prompt exclusively while the optimization engine is actively running to prevent losing an in-progress search.
+
+## [2.3.3] — 2026-11-28
+
+### Generalization & Calendar Polish
+- **Removed Hardcoded Calendar Dates (`index.html`, `js/app.js`):**
+  - Replaced hardcoded default dates (`2026-12-26` / `2027-01-20`) with dynamic local defaults (**today** for start date, **today + 25 days** for end date).
+  - Automatically syncs calendar start and end dates from extracted exam dates when importing a dated registrations file (unless the user has manually edited the dates).
+  - Added clear bilingual validation if the start date field is cleared.
+
+## [2.3.2] — 2026-11-28
+
+### Bug Fixes (100% English Localization Coverage)
+- **Complete Warm-Start & Engine Notices Localization (`js/solver_client.js`, `js/solver_worker_node.js`, `js/solver_worker_code.js`):** Translated all remaining warm-start warnings (including the Hard C3 replacement notice), worker rejection reasons, and error messages when the UI is in English.
+- **Core & Importer Error Messages Localization (`js/core.js`, `js/importers.js`):** Translated all validation and file-import error messages so the English UI displays zero Arabic system text.
+
 ## [2.3.1] — 2026-11-28
 
 ### Bug Fixes (English Localization & UI Visibility)

@@ -39,10 +39,13 @@
     activeJobId: null,
     pollTimer: null,
     warmStartSchedule: null,
+    skipWarmStartOnce: false,
     warmStartLabel: '',
     showCourseCounts: false,
     comparedSchedules: [], // [{ label, data, schedule }]
-    activeCompareIdx: -1
+    activeCompareIdx: -1,
+    activeTab: 'data',
+    isGenerating: false
   };
 
   function loadSavedCourseSettings() {
@@ -62,6 +65,7 @@
       });
       localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
     } catch (_) {}
+    if (typeof persistActiveSession === 'function') persistActiveSession();
   }
 
   function loadSavedTargets() {
@@ -147,12 +151,14 @@
       b.classList.add('active');
       document.querySelectorAll('.panel').forEach(function (x) { x.classList.add('hidden'); });
       $(b.dataset.tab).classList.remove('hidden');
+      state.activeTab = b.dataset.tab;
+      if (typeof persistActiveSession === 'function') persistActiveSession();
     };
   });
 
   // Static Browser Engine Status (No Server Required!)
-  state.serverVersion = '2.3.1';
-  if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 2.3.1', 'Browser Engine · 2.3.1');
+  state.serverVersion = '2.3.5';
+  if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 2.3.5', 'Browser Engine · 2.3.5');
 
   // Student Modal
   $('closeStudentModal').onclick = function () { $('studentModal').classList.add('hidden'); };
@@ -170,6 +176,27 @@
   }
   document.querySelectorAll('input[name="calMode"]').forEach(function (r) { r.onchange = syncCalendarModeUI; });
   syncCalendarModeUI();
+
+  function todayLocalIso(offsetDays) {
+    var d = new Date();
+    if (offsetDays) d.setDate(d.getDate() + offsetDays);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  var userEditedCalendarDates = false;
+  if ($('start')) {
+    if (!$('start').value) $('start').value = todayLocalIso(0);
+    $('start').addEventListener('change', function () {
+      userEditedCalendarDates = true;
+      if (typeof persistActiveSession === 'function') persistActiveSession();
+    });
+  }
+  if ($('end')) {
+    if (!$('end').value) $('end').value = todayLocalIso(25);
+    $('end').addEventListener('change', function () {
+      userEditedCalendarDates = true;
+      if (typeof persistActiveSession === 'function') persistActiveSession();
+    });
+  }
 
   // Import mapping
   function mappingSelect(field, label, headers, selected) {
@@ -289,6 +316,17 @@
       $('courseSettings').classList.remove('hidden');
       if (restoredCount > 0) await rebuildConflicts();
 
+      if (!userEditedCalendarDates && data.extracted_schedule_count > 0 && data.extracted_schedule) {
+        var extDates = Object.keys(data.extracted_schedule).map(function (c) { return data.extracted_schedule[c]; })
+          .filter(function (ds) { return /^\d{4}-\d{2}-\d{2}$/.test(String(ds || '')); })
+          .sort();
+        if (extDates.length) {
+          if ($('start')) $('start').value = extDates[0];
+          if ($('end')) $('end').value = extDates[extDates.length - 1];
+        }
+      }
+
+      if (typeof persistActiveSession === 'function') persistActiveSession();
       if ($('autoEvalExtracted') && $('autoEvalExtracted').checked && data.extracted_schedule_count > 0) {
         readTargetsFromUI();
         var evData = window.Core.evaluateSchedule(
@@ -441,6 +479,7 @@
       b.onclick = function () {
         state.manualOverrides.splice(Number(b.getAttribute('data-rm-ov')), 1);
         renderOverridesList();
+        if (typeof persistActiveSession === 'function') persistActiveSession();
       };
     });
   }
@@ -451,6 +490,7 @@
     state.manualOverrides.push({ course_a: a, course_b: b, action: act, reason: reason });
     $('ovReason').value = '';
     renderOverridesList();
+    if (typeof persistActiveSession === 'function') persistActiveSession();
   };
 
   function renderTitaniumList() {
@@ -465,6 +505,7 @@
       b.onclick = function () {
         state.titaniumLinks.splice(Number(b.getAttribute('data-rm-tit')), 1);
         renderTitaniumList();
+        if (typeof persistActiveSession === 'function') persistActiveSession();
       };
     });
   }
@@ -475,6 +516,7 @@
     state.titaniumLinks.push(selected);
     document.querySelectorAll('.tit-chk:checked').forEach(function (x) { x.checked = false; });
     renderTitaniumList();
+    if (typeof persistActiveSession === 'function') persistActiveSession();
   };
 
   $('saveCourseSettings').onclick = async function () {
@@ -582,6 +624,7 @@
         var dt = b.getAttribute('data-remove-holiday');
         state.holidays = state.holidays.filter(function (h) { return h.date !== dt; });
         renderHolidayList();
+        if (typeof persistActiveSession === 'function') persistActiveSession();
       };
     });
   }
@@ -594,6 +637,7 @@
     state.holidays.sort(function (a, b) { return a.date.localeCompare(b.date); });
     $('holidayDate').value = '';
     renderHolidayList();
+    if (typeof persistActiveSession === 'function') persistActiveSession();
     $('calendarResult').innerHTML = '';
   };
   renderHolidayList();
@@ -651,6 +695,7 @@
   $('checkCalendar').onclick = async function () {
     try {
       var mode = getCalendarMode();
+      if (!$('start').value) throw new Error(tr('يرجى تحديد تاريخ البداية أولًا.', 'Please select a start date first.'));
       var payload = {
         mode: mode,
         start_date: $('start').value,
@@ -998,6 +1043,7 @@
       };
     });
     renderVisualScheduleComparison();
+    if (typeof persistActiveSession === 'function') persistActiveSession();
   }
 
   function renderMetricCards(metrics) {
@@ -1098,7 +1144,7 @@
 
     var defaultDateVal = (item.schedule && editableCourses[0] && item.schedule[editableCourses[0]])
       ? item.schedule[editableCourses[0]]
-      : ($('start') && $('start').value ? $('start').value : '2026-12-26');
+      : ($('start') && $('start').value ? $('start').value : todayLocalIso(0));
 
     var histLen = item._history ? item._history.length : 0;
 
@@ -1508,13 +1554,13 @@
     var spanTryHtml = '';
     if (res.mode === 'auto' && res.eligible_date_count) {
       var curDays = res.eligible_date_count;
-      var curExtra = (res.extra_span_days_applied !== undefined && res.extra_span_days_applied !== null)
-        ? res.extra_span_days_applied
-        : (Number($('extraSpanDays') ? $('extraSpanDays').value : 3) || 0);
-      var canLess = curExtra > 0;
-      var canMore = curExtra < 15;
+      var minSpan = (res.min_span_found !== undefined && res.min_span_found !== null) ? res.min_span_found : 1;
+      var curExtra = Math.max(0, curDays - minSpan);
+      var canLess = curDays > minSpan;
+      var canMore = curExtra < 30;
+      var endTag = res.min_span_end_date ? (' · ' + tr('تنتهي ', 'ends ') + res.min_span_end_date) : '';
       spanTryHtml = '<div class="span-try-bar">' +
-        '<span>📅 <b>' + tr('اختبار مدة بديلة (المدة الحالية: ' + curDays + ' يومًا متاحًا):', 'Explore Alternative Span (current: ' + curDays + ' eligible days):') + '</b> ' +
+        '<span>📅 <b>' + tr('اختبار مدة بديلة (المدة الحالية: ' + curDays + ' يومًا متاحًا' + endTag + '):', 'Explore Alternative Span (current: ' + curDays + ' eligible days' + endTag + '):') + '</b> ' +
         '<span class="muted">' + tr('يُحفظ الجدول الحالي تلقائيًا في تبويب المقارنة قبل التشغيل.', 'Current schedule is auto-saved to Compare before re-running.') + '</span></span>' +
         '<div class="btn-row">' +
           '<button type="button" id="tryLessDayBtn" ' + (canLess ? '' : 'disabled') + '>' + tr('➖ جرّب يوم أقل (' + (curDays - 1) + ')', '➖ Try 1 Day Less (' + (curDays - 1) + ')') + '</button>' +
@@ -1733,23 +1779,25 @@
 
     if ($('tryLessDayBtn')) {
       $('tryLessDayBtn').onclick = function () {
-        var curExtra = (res.extra_span_days_applied !== undefined && res.extra_span_days_applied !== null)
-          ? res.extra_span_days_applied
-          : (Number($('extraSpanDays') ? $('extraSpanDays').value : 3) || 0);
-        if (curExtra <= 0) return;
+        var minSpan = (res.min_span_found !== undefined && res.min_span_found !== null) ? res.min_span_found : 1;
+        var curDays = res.eligible_date_count || minSpan;
+        var targetExtra = curDays - 1 - minSpan;
+        if (targetExtra < 0) return;
         autoSaveCurrentToCompare();
-        if ($('extraSpanDays')) $('extraSpanDays').value = String(curExtra - 1);
+        // Bypass warm-start for this shorter-span run so a longer warm-start schedule cannot force the span back up
+        state.skipWarmStartOnce = true;
+        if ($('extraSpanDays')) $('extraSpanDays').value = String(targetExtra);
         $('runGenerate').click();
       };
     }
     if ($('tryMoreDayBtn')) {
       $('tryMoreDayBtn').onclick = function () {
-        var curExtra = (res.extra_span_days_applied !== undefined && res.extra_span_days_applied !== null)
-          ? res.extra_span_days_applied
-          : (Number($('extraSpanDays') ? $('extraSpanDays').value : 3) || 0);
-        if (curExtra >= 15) return;
+        var minSpan = (res.min_span_found !== undefined && res.min_span_found !== null) ? res.min_span_found : 1;
+        var curDays = res.eligible_date_count || minSpan;
+        var targetExtra = curDays + 1 - minSpan;
+        if (targetExtra > 30) return;
         autoSaveCurrentToCompare();
-        if ($('extraSpanDays')) $('extraSpanDays').value = String(curExtra + 1);
+        if ($('extraSpanDays')) $('extraSpanDays').value = String(targetExtra);
         $('runGenerate').click();
       };
     }
@@ -1804,6 +1852,7 @@
   }
 
   function setGeneratingUI(running) {
+    state.isGenerating = !!running;
     $('runGenerate').disabled = running;
     $('stopGenerate').classList.toggle('hidden', !running);
     $('stopGenerate').disabled = false;
@@ -1873,6 +1922,7 @@
   $('runGenerate').onclick = function () {
     try {
       if (!state.registrations) throw new Error(tr('استورد بيانات الطلاب أولًا من تبويب بيانات الطلاب والمواد.', 'Please import student registrations first.'));
+      if (!$('start').value) throw new Error(tr('يرجى تحديد تاريخ البداية أولًا من تبويب إعداد التقويم.', 'Please select a start date first in the Calendar Setup tab.'));
       readCourseSettings();
       readTargetsFromUI();
       $('generateResult').innerHTML = '';
@@ -1900,10 +1950,11 @@
         extra_span_days: Number($('extraSpanDays').value) || 0,
         auto_stop_plateau_seconds: (unlimited && $('autoStopPlateau') && $('autoStopPlateau').checked) ? Math.max(5, Number($('plateauSeconds') ? $('plateauSeconds').value : 35) || 35) : 0,
         max_students_per_day: getMaxStudentsPerDay(),
-        initial_schedule: state.warmStartSchedule || null,
+        initial_schedule: state.skipWarmStartOnce ? null : (state.warmStartSchedule || null),
         seed: ($('solverSeed') && $('solverSeed').value.trim()) ? Number($('solverSeed').value) : null,
         parallel_workers: ($('parallelWorkers') && $('parallelWorkers').value.trim()) ? Number($('parallelWorkers').value) : 2
       };
+      state.skipWarmStartOnce = false;
       setGeneratingUI(true);
       renderLiveProgress({ phase: 'initializing', elapsed_seconds: 0, improvements_count: 0, moves_evaluated: 0 }, unlimited);
 
@@ -2415,7 +2466,10 @@
     btn_save_prefs: '💾 Save Current as Default',
     btn_export_prefs: '📤 Export (JSON)',
     btn_import_prefs: '📥 Import (JSON)',
-    btn_reset_prefs: '🔄 Reset to Factory Defaults'
+    btn_reset_prefs: '🔄 Reset to Factory Defaults',
+    sess_title: '🗂️ Active Session (Auto-saved for 14 days)',
+    sess_desc: 'Your current session is saved automatically to protect against accidental page refreshes, and auto-expires after 14 days of inactivity. Clearing the session keeps your saved course difficulties and platform defaults.',
+    btn_clear_sess: '🗑️ Clear Current Session (Start Fresh)'
   };
   var I18N_AR = {};
   document.querySelectorAll('[data-i18n]').forEach(function (el) {
@@ -2435,13 +2489,13 @@
       }
     });
     if ($('hdrTitle')) $('hdrTitle').textContent = currentLang === 'en' ? 'Smart Scheduler' : 'المُجدول';
-    document.title = currentLang === 'en' ? 'Smart Scheduler · 2.3.1' : 'المُجدول | Smart Scheduler · 2.3.1';
+    document.title = currentLang === 'en' ? 'Smart Scheduler · 2.3.5' : 'المُجدول | Smart Scheduler · 2.3.5';
     if ($('langToggleBtn')) $('langToggleBtn').textContent = currentLang === 'en' ? '🌐 عربي' : '🌐 EN';
     if ($('hdrSubtitle')) $('hdrSubtitle').textContent = currentLang === 'en' ? 'Smart University Exam Timetabling & Evaluation Platform' : 'منصة ذكية لتحليل وتقييم وإنشاء جداول الامتحانات الجامعية';
     if ($('hdrCredit')) $('hdrCredit').textContent = currentLang === 'en' ? 'Developed by: Eng. Abdelhady Ibrahim Mahrous' : 'إعداد وتطوير: م. عبدالهادي إبراهيم محروس';
-    if ($('footerCredit')) $('footerCredit').innerHTML = currentLang === 'en' ? 'Developed by: <b>Eng. Abdelhady Ibrahim Mahrous</b> · Smart Scheduler (v2.3.1)' : 'إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 2.3.1)';
+    if ($('footerCredit')) $('footerCredit').innerHTML = currentLang === 'en' ? 'Developed by: <b>Eng. Abdelhady Ibrahim Mahrous</b> · Smart Scheduler (v2.3.5)' : 'إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 2.3.5)';
     if ($('startTutorialBtn')) $('startTutorialBtn').textContent = currentLang === 'en' ? '❓ Tutorial' : '❓ دليل الاستخدام';
-    if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 2.3.1', 'Browser Engine · 2.3.1');
+    if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 2.3.5', 'Browser Engine · 2.3.5');
     if ($('scheduleLabel')) $('scheduleLabel').placeholder = tr('مثال: الجدول المقترح أ', 'e.g., Proposed Schedule A');
     if ($('ovReason')) $('ovReason').placeholder = tr('اختياري — مثال: طلب رئيس القسم', 'Optional — e.g., Department request');
     if ($('maxStudentsPerDay')) $('maxStudentsPerDay').placeholder = tr('بدون حد — مثال: 220', 'No limit — e.g., 220');
@@ -2508,7 +2562,7 @@
 
   function collectAppPrefs() {
     return {
-      version: '2.3.1',
+      version: '2.3.5',
       timeLimit: Number($('timeLimit') ? $('timeLimit').value : 60) || 60,
       unlimitedTime: !!($('unlimitedTime') && $('unlimitedTime').checked),
       autoStopPlateau: !!($('autoStopPlateau') && $('autoStopPlateau').checked),
@@ -2537,7 +2591,7 @@
     if (p.consec3Mode && $('consec3Mode') && ['hard', 'soft', 'off'].indexOf(p.consec3Mode) >= 0) $('consec3Mode').value = p.consec3Mode;
     if (p.maxStudentsPerDay !== undefined && $('maxStudentsPerDay')) $('maxStudentsPerDay').value = (p.maxStudentsPerDay === '' || p.maxStudentsPerDay === null) ? '' : String(p.maxStudentsPerDay);
     if (p.fairnessMulti !== undefined && $('fairnessMulti')) $('fairnessMulti').checked = !!p.fairnessMulti;
-    if (p.extraSpanDays !== undefined && $('extraSpanDays')) $('extraSpanDays').value = String(Math.max(0, Math.min(15, Number(p.extraSpanDays))));
+    if (p.extraSpanDays !== undefined && $('extraSpanDays')) $('extraSpanDays').value = String(Math.max(0, Math.min(30, Number(p.extraSpanDays))));
     if (p.parallelWorkers !== undefined && $('parallelWorkers')) $('parallelWorkers').value = String(Math.max(1, Math.min(4, Number(p.parallelWorkers) || 2)));
     if (p.calMode === 'auto' || p.calMode === 'fixed') {
       var rad = document.querySelector('input[name="calMode"][value="' + p.calMode + '"]');
@@ -2574,6 +2628,7 @@
   if ($('appPrefsBtn') && $('appPrefsModal')) {
     $('appPrefsBtn').onclick = function () {
       if ($('appPrefsMsg')) $('appPrefsMsg').textContent = '';
+      if (typeof updateSessionStatusUI === 'function') updateSessionStatusUI();
       $('appPrefsModal').classList.remove('hidden');
     };
   }
@@ -2627,5 +2682,218 @@
       if ($('appPrefsMsg')) $('appPrefsMsg').innerHTML = '<span class="success">' + tr('✓ تمت استعادة إعدادات المصنع الافتراضية.', '✓ Factory defaults restored.') + '</span>';
     };
   }
+
+
+  // Active Session Persistence (localStorage with 14-day auto-expiration)
+  var SESSION_STORAGE_KEY = 'smart_scheduler_active_session_v1';
+  var SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+  var isRestoringSession = false;
+
+  function persistActiveSession() {
+    if (isRestoringSession) return;
+    if (!state.registrations || !Object.keys(state.registrations).length) return;
+    try {
+      var payload = {
+        version: '2.3.5',
+        savedAt: Date.now(),
+        activeTab: state.activeTab || 'data',
+        registrations: state.registrations,
+        courses: state.courses,
+        courseCodes: state.courseCodes,
+        examRequired: state.examRequired,
+        difficulties: state.difficulties,
+        courseTargets: state.courseTargets,
+        holidays: state.holidays,
+        manualOverrides: state.manualOverrides,
+        titaniumLinks: state.titaniumLinks,
+        calStart: $('start') ? $('start').value : '',
+        calEnd: $('end') ? $('end').value : '',
+        userEditedCalendarDates: !!userEditedCalendarDates,
+        comparedSchedules: (state.comparedSchedules || []).slice(0, 10).map(function (it) {
+          return { label: it.label, schedule: it.schedule };
+        })
+      };
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {
+      // Ignore quota errors on unusually massive datasets
+    }
+  }
+
+  function updateSessionStatusUI() {
+    var el = $('sessionStatusInfo');
+    if (!el) return;
+    if (state.registrations && Object.keys(state.registrations).length) {
+      var sCnt = Object.keys(state.registrations).length;
+      var cCnt = state.courses.length;
+      el.textContent = tr(
+        'الجلسة المحفوظة حاليًا: ' + sCnt + ' طالبًا · ' + cCnt + ' مادة (تُمسح تلقائيًا بعد 14 يومًا من عدم الاستخدام).',
+        'Currently saved session: ' + sCnt + ' students · ' + cCnt + ' courses (auto-expires after 14 days of inactivity).'
+      );
+      if ($('clearSessionBtn')) $('clearSessionBtn').disabled = false;
+    } else {
+      el.textContent = tr('لا توجد جلسة محفوظة حاليًا.', 'No active session saved.');
+      if ($('clearSessionBtn')) $('clearSessionBtn').disabled = true;
+    }
+  }
+
+  function clearActiveSession() {
+    try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch (_) {}
+    state.registrations = null;
+    state.courses = [];
+    state.courseCodes = {};
+    state.examRequired = {};
+    state.difficulties = {};
+    state.courseTargets = {};
+    state.conflicts = [];
+    state.lastConflictSummary = null;
+    state.holidays = [];
+    state.manualOverrides = [];
+    state.titaniumLinks = [];
+    state.generatedResult = null;
+    state.activeSolutionIdx = 0;
+    state.warmStartSchedule = null;
+    state.warmStartLabel = '';
+    state.comparedSchedules = [];
+    state.activeCompareIdx = -1;
+    userEditedCalendarDates = false;
+
+    if ($('registrationsFile')) $('registrationsFile').value = '';
+    if ($('importMapping')) $('importMapping').classList.add('hidden');
+    if ($('importResult')) $('importResult').innerHTML = '';
+    if ($('courseSettings')) $('courseSettings').classList.add('hidden');
+    if ($('courseTable')) $('courseTable').innerHTML = '';
+    if ($('conflictReport')) $('conflictReport').innerHTML = '';
+    if ($('calendarResult')) $('calendarResult').innerHTML = '';
+    if ($('generateResult')) $('generateResult').innerHTML = '';
+    if ($('report')) $('report').innerHTML = '';
+    if ($('compareTableWrap')) $('compareTableWrap').innerHTML = '';
+    if ($('visualCompareWrap')) $('visualCompareWrap').innerHTML = '';
+    if ($('clearCompareBtn')) $('clearCompareBtn').classList.add('hidden');
+    if ($('warmStartStatus')) $('warmStartStatus').classList.add('hidden');
+    if ($('start')) $('start').value = todayLocalIso(0);
+    if ($('end')) $('end').value = todayLocalIso(25);
+
+    renderHolidayList();
+    renderConstraintPickers();
+    updateSessionStatusUI();
+    var firstTab = document.querySelector('nav button[data-tab="data"]');
+    if (firstTab) firstTab.click();
+  }
+
+  function restoreActiveSession() {
+    var raw = null;
+    try { raw = localStorage.getItem(SESSION_STORAGE_KEY); } catch (_) { return; }
+    if (!raw) return;
+    var s = null;
+    try { s = JSON.parse(raw); } catch (_) {
+      try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch (_) {}
+      return;
+    }
+    if (!s || typeof s !== 'object' || !s.savedAt || (Date.now() - Number(s.savedAt)) > SESSION_TTL_MS) {
+      try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch (_) {}
+      return;
+    }
+    if (!s.registrations || !Object.keys(s.registrations).length) return;
+
+    isRestoringSession = true;
+    try {
+      state.registrations = s.registrations;
+      state.courses = Array.isArray(s.courses) ? s.courses : [];
+      state.courseCodes = s.courseCodes || {};
+      state.examRequired = s.examRequired || {};
+      state.difficulties = s.difficulties || {};
+      state.courseTargets = s.courseTargets || {};
+      state.holidays = Array.isArray(s.holidays) ? s.holidays : [];
+      state.manualOverrides = Array.isArray(s.manualOverrides) ? s.manualOverrides : [];
+      state.titaniumLinks = Array.isArray(s.titaniumLinks) ? s.titaniumLinks : [];
+      if (s.calStart && $('start')) $('start').value = s.calStart;
+      if (s.calEnd && $('end')) $('end').value = s.calEnd;
+      userEditedCalendarDates = !!s.userEditedCalendarDates;
+
+      renderCourses();
+      renderConstraintPickers();
+      renderHolidayList();
+      if ($('courseSettings')) $('courseSettings').classList.remove('hidden');
+
+      // Rebuild conflicts silently from restored session
+      var builtC = window.Core.buildConflicts(state.registrations, state.examRequired);
+      var ovR = window.Core.applyManualConflictOverrides(builtC.pairs, state.manualOverrides);
+      state.conflicts = ovR.finalPairs.map(function (p) {
+        return { course_a: p[0], course_b: p[1], shared_students: builtC.counts[p[0] + '\u0000' + p[1]] || 0 };
+      });
+      state.lastConflictSummary = {
+        totalCourses: builtC.courses.length,
+        writtenCount: writtenCourses().length,
+        regConflictCount: builtC.pairs.length,
+        effConflictCount: state.conflicts.length
+      };
+      renderConflictReport(state.conflicts);
+
+      // Re-evaluate saved comparison schedules if any
+      if (Array.isArray(s.comparedSchedules) && s.comparedSchedules.length) {
+        readTargetsFromUI();
+        state.comparedSchedules = [];
+        s.comparedSchedules.forEach(function (it) {
+          if (it && it.schedule && Object.keys(it.schedule).length) {
+            try {
+              var evD = window.Core.evaluateSchedule(
+                it.schedule, state.registrations, state.difficulties, state.examRequired,
+                getNonStudyHolidays(), state.difficultyTargets, state.courseTargets, getMaxStudentsPerDay(), getEvalOptions()
+              );
+              state.comparedSchedules.push({ label: it.label || tr('جدول محفوظ', 'Saved Schedule'), data: evD, schedule: it.schedule });
+            } catch (_) {}
+          }
+        });
+        if (state.comparedSchedules.length) {
+          state.activeCompareIdx = state.comparedSchedules.length - 1;
+          renderComparisonTable();
+          renderEvaluationDetail(state.comparedSchedules[state.activeCompareIdx]);
+        }
+      }
+
+      var sCnt = Object.keys(state.registrations).length;
+      var enrCnt = 0;
+      Object.keys(state.registrations).forEach(function (k) { enrCnt += (state.registrations[k] || []).length; });
+      if ($('importResult')) {
+        $('importResult').innerHTML =
+          '<div class="metric-grid">' +
+            '<div class="metric">' + tr('الطلاب', 'Students') + '<b>' + sCnt + '</b></div>' +
+            '<div class="metric">' + tr('المواد', 'Courses') + '<b>' + state.courses.length + '</b></div>' +
+            '<div class="metric">' + tr('التسجيلات الفريدة', 'Unique Enrollments') + '<b>' + enrCnt + '</b></div>' +
+          '</div>' +
+          '<p class="info-note">' + tr(
+            '🔄 تم استرجاع جلستك النشطة تلقائيًا (تُحفظ لمدة 14 يومًا، ويمكنك مسحها في أي وقت من زر «💾 الإعدادات»).',
+            '🔄 Your active session was restored automatically (kept for 14 days; clear anytime from "💾 Settings").'
+          ) + '</p>';
+      }
+
+      if (s.activeTab) {
+        var tabBtn = document.querySelector('nav button[data-tab="' + s.activeTab + '"]');
+        if (tabBtn) tabBtn.click();
+      }
+    } finally {
+      isRestoringSession = false;
+    }
+    updateSessionStatusUI();
+  }
+
+  if ($('clearSessionBtn')) {
+    $('clearSessionBtn').onclick = function () {
+      clearActiveSession();
+      if ($('appPrefsMsg')) {
+        $('appPrefsMsg').innerHTML = '<span class="success">' + tr('✓ تم مسح الجلسة الحالية بنجاح. يمكنك الآن استيراد بيانات ترم جديد.', '✓ Current session cleared. You can now import a new semester.') + '</span>';
+      }
+    };
+  }
+
+  // Warn only if user tries to refresh/close while the optimization engine is actively running
+  window.addEventListener('beforeunload', function (e) {
+    if (state.isGenerating) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  restoreActiveSession();
 
 })();

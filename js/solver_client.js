@@ -127,7 +127,7 @@
       ? null : Math.max(1, Number(params.time_limit_seconds));
     var c3Mode = params.consecutive_3_mode || 'hard';
     var fairness = params.fairness_multi_consec !== false;
-    var extraSpanDays = Math.max(0, Math.min(15, Number(params.extra_span_days) || 0));
+    var extraSpanDays = Math.max(0, Math.min(30, Number(params.extra_span_days) || 0));
     var maxCap = (params.max_students_per_day && Number(params.max_students_per_day) > 0) ? Math.floor(Number(params.max_students_per_day)) : null;
     var initialSchedule = params.initial_schedule || null;
     var maxSolutions = Math.max(1, Math.min(5, Math.floor(Number(params.max_solutions) || 1)));
@@ -348,6 +348,7 @@
         });
         if (maxInit >= activeNumDays) activeNumDays = maxInit + 1;
       }
+      extraSpanDays = Math.max(0, activeNumDays - minSpanFound);
     }
 
     var activeDates = availDates.slice(0, activeNumDays);
@@ -419,15 +420,15 @@
         if (!matchedThis) unmatched.push(groups[g].join(' + '));
       }
       if (outOfRange.length) {
-        warmWarnings.push('بعض مواد الجدول المبدئي تقع خارج أيام التقويم المتاحة حاليًا (' + outOfRange.slice(0, 4).join('، ') + (outOfRange.length > 4 ? ' ...' : '') + ') — تأكد من مطابقة تاريخ البداية والنهاية والإجازات مع الجدول المرفوع.');
+        warmWarnings.push(trSc('بعض مواد الجدول المبدئي تقع خارج أيام التقويم المتاحة حاليًا (' + outOfRange.slice(0, 4).join('، ') + (outOfRange.length > 4 ? ' ...' : '') + ') — تأكد من مطابقة تاريخ البداية والنهاية والإجازات مع الجدول المرفوع.', 'Some warm-start courses fall outside the currently eligible calendar dates (' + outOfRange.slice(0, 4).join(', ') + (outOfRange.length > 4 ? ' ...' : '') + ') — check start/end dates and holidays.'));
       }
       if (unmatched.length) {
-        warmWarnings.push('لم يتم العثور على تاريخ لـ ' + unmatched.length + ' مجموعة في الجدول المبدئي (' + unmatched.slice(0, 4).join('، ') + (unmatched.length > 4 ? ' ...' : '') + ').');
+        warmWarnings.push(trSc('لم يتم العثور على تاريخ لـ ' + unmatched.length + ' مجموعة في الجدول المبدئي (' + unmatched.slice(0, 4).join('، ') + (unmatched.length > 4 ? ' ...' : '') + ').', 'No date found for ' + unmatched.length + ' group(s) in the warm-start schedule (' + unmatched.slice(0, 4).join(', ') + (unmatched.length > 4 ? ' ...' : '') + ').'));
       }
       if (warmMatched >= Math.ceil(numGroups * 0.5)) {
         warmStartAssign = tmpA;
       } else {
-        warmWarnings.push('تم تجاهل الجدول المبدئي لأن عدد المواد المتطابقة (' + warmMatched + '/' + numGroups + ') أقل من 50%.');
+        warmWarnings.push(trSc('تم تجاهل الجدول المبدئي لأن عدد المواد المتطابقة (' + warmMatched + '/' + numGroups + ') أقل من 50%.', 'Warm-start schedule ignored because matched courses (' + warmMatched + '/' + numGroups + ') are below 50%.'));
       }
     }
 
@@ -479,7 +480,8 @@
         warmStartAssign: warmStartAssign,
         worstPossiblePenalty: worstInfo.worst_possible_penalty,
         evaluatedStudentCount: worstInfo.evaluated_student_count,
-        seed: baseSeed
+        seed: baseSeed,
+        lang: isEnUI() ? 'en' : 'ar'
       }
     };
   }
@@ -708,10 +710,10 @@
           if (wsRes && wsRes.warmStartAccepted) {
             warmNote = trSc(' (تم التحسين فعليًا فوق الجدول المبدئي — البداية كانت: ضرر ' + wsRes.warmStartInitialObj + '، ومخالفات 3-متتالي: ' + wsRes.warmStartInitialH3 + ').', ' (Optimized from warm-start — initial penalty: ' + wsRes.warmStartInitialObj + ', 3-consec violations: ' + wsRes.warmStartInitialH3 + ').');
             if (meta.c3Mode === 'hard' && wsRes.warmStartInitialH3 > 0 && topSol.hard_c3_violations === 0) {
-              meta.warmWarnings.push('الجدول المبدئي المرفوع كان يحتوي على ' + wsRes.warmStartInitialH3 + ' مخالفة لـ 3 أيام متتالية (ضرر ' + wsRes.warmStartInitialObj + ')؛ لذلك استبدله المحرك بأفضل جدول يحقق 0 مخالفات في وضع Hard (ضرر ' + topSol.objective_value + ').');
+              meta.warmWarnings.push(trSc('الجدول المبدئي المرفوع كان يحتوي على ' + wsRes.warmStartInitialH3 + ' مخالفة لـ 3 أيام متتالية (ضرر ' + wsRes.warmStartInitialObj + ')؛ لذلك استبدله المحرك بأفضل جدول يحقق 0 مخالفات في وضع Hard (ضرر ' + topSol.objective_value + ').', 'The uploaded warm-start schedule had ' + wsRes.warmStartInitialH3 + ' violation(s) of 3 consecutive exam days (penalty ' + wsRes.warmStartInitialObj + '); the engine replaced it with the best schedule achieving 0 violations in Hard mode (penalty ' + topSol.objective_value + ').'));
             }
           } else if (wsRes && wsRes.warmStartRejectReason) {
-            meta.warmWarnings.push('لم يقبل المحرك الجدول المبدئي وبدأ من الصفر بسبب: ' + wsRes.warmStartRejectReason + '.');
+            meta.warmWarnings.push(trSc('لم يقبل المحرك الجدول المبدئي وبدأ من الصفر بسبب: ' + wsRes.warmStartRejectReason + '.', 'The engine rejected the warm-start schedule and started from scratch due to: ' + wsRes.warmStartRejectReason + '.'));
           }
         }
         var altNote = reqSolutions > 1
@@ -833,7 +835,7 @@
                 if (completedCount >= numWorkers && finishedResults.length === 0) {
                   finalized = true;
                   cleanupWorkers();
-                  if (onError) onError(new Error(msg.error || 'حدث خطأ أثناء التحسين'));
+                  if (onError) onError(new Error(msg.error || trSc('حدث خطأ أثناء التحسين', 'An error occurred during optimization.')));
                 } else if (completedCount >= numWorkers) {
                   finalizeAll();
                 } else {
@@ -851,7 +853,7 @@
               if (completedCount >= numWorkers && finishedResults.length === 0) {
                 finalized = true;
                 cleanupWorkers();
-                if (onError) onError(new Error((err && err.message) || 'تعذر تشغيل محرك التحسين في المتصفح'));
+                if (onError) onError(new Error((err && err.message) || trSc('تعذر تشغيل محرك التحسين في المتصفح', 'Failed to start the browser optimization worker.')));
               } else if (completedCount >= numWorkers) {
                 finalizeAll();
               } else {

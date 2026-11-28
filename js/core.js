@@ -2,12 +2,15 @@
   'use strict';
 
   var DEFAULT_DIFFICULTY_TARGETS = { easy: 1, medium: 2, hard: 3 };
+  function trCore(ar, en) {
+    return (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang === 'en') ? en : ar;
+  }
 
   function isoToOrdinal(iso) {
     var parts = String(iso || '').trim().split('-');
-    if (parts.length !== 3) throw new Error('تاريخ غير صالح: ' + iso);
+    if (parts.length !== 3) throw new Error(trCore('تاريخ غير صالح: ', 'Invalid date: ') + iso);
     var y = Number(parts[0]), m = Number(parts[1]), d = Number(parts[2]);
-    if (!y || !m || !d) throw new Error('تاريخ غير صالح: ' + iso);
+    if (!y || !m || !d) throw new Error(trCore('تاريخ غير صالح: ', 'Invalid date: ') + iso);
     return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
   }
 
@@ -36,7 +39,7 @@
         if (difficultyTargets[k] !== undefined && difficultyTargets[k] !== null) {
           var val = Math.floor(Number(difficultyTargets[k]));
           if (isNaN(val) || val < 0 || val > 7) {
-            throw new Error('أيام الاستعداد المستهدفة يجب أن تكون بين 0 و7 أيام');
+            throw new Error(trCore('أيام الاستعداد المستهدفة يجب أن تكون بين 0 و7 أيام', 'Target study days must be between 0 and 7.'));
           }
           out[k] = val;
         }
@@ -53,7 +56,7 @@
       if (v === null || v === undefined || String(v).trim() === '') return;
       var val = Math.floor(Number(v));
       if (isNaN(val) || val < 0 || val > 7) {
-        throw new Error("أيام الاستعداد المخصصة للمادة '" + c + "' يجب أن تكون بين 0 و7 أيام");
+        throw new Error(trCore("أيام الاستعداد المخصصة للمادة '" + c + "' يجب أن تكون بين 0 و7 أيام", "Custom study days for '" + c + "' must be between 0 and 7."));
       }
       out[String(c)] = val;
     });
@@ -189,7 +192,7 @@
   function eligibleDates(startIso, endIso, blockedWeekdays, holidays) {
     var sOrd = isoToOrdinal(startIso);
     var eOrd = isoToOrdinal(endIso);
-    if (eOrd < sOrd) throw new Error('تاريخ النهاية يجب ألا يسبق تاريخ البداية');
+    if (eOrd < sOrd) throw new Error(trCore('تاريخ النهاية يجب ألا يسبق تاريخ البداية', 'End date must not be earlier than start date.'));
     var blocked = new Set((blockedWeekdays || []).map(Number));
     var holSet = new Set((holidays || []).map(isoToOrdinal));
     var days = [];
@@ -203,7 +206,7 @@
 
   function eligibleDatesHorizon(startIso, maxHorizonDays, blockedWeekdays, holidays) {
     var h = Math.floor(Number(maxHorizonDays) || 60);
-    if (h < 1) throw new Error('أفق البحث يجب أن يكون يومًا واحدًا على الأقل');
+    if (h < 1) throw new Error(trCore('أفق البحث يجب أن يكون يومًا واحدًا على الأقل', 'Search horizon must be at least 1 day.'));
     var sOrd = isoToOrdinal(startIso);
     var endIso = ordinalToIso(sOrd + h - 1);
     return {
@@ -227,7 +230,7 @@
       var action = String(item.action || '').trim().toLowerCase();
       var reason = String(item.reason || '').trim();
       if (!a || !b || a === b || (action !== 'add' && action !== 'remove')) {
-        throw new Error('كل قيد يدوي يحتاج مادتين مختلفتين وإجراء صحيح (add/remove)');
+        throw new Error(trCore('كل قيد يدوي يحتاج مادتين مختلفتين وإجراء صحيح (add/remove)', 'Each manual override requires two different courses and a valid action (add/remove).'));
       }
       var p0 = a < b ? a : b;
       var p1 = a < b ? b : a;
@@ -245,16 +248,16 @@
     var seen = new Set();
     (titaniumLinks || []).forEach(function (rawGrp, idx) {
       var grp = Array.from(new Set((rawGrp || []).map(function (c) { return String(c || '').trim(); }).filter(Boolean))).sort();
-      if (grp.length < 2) throw new Error('مجموعة نفس اليوم رقم ' + (idx + 1) + ' يجب أن تحتوي على مادتين على الأقل');
+      if (grp.length < 2) throw new Error(trCore('مجموعة نفس اليوم رقم ' + (idx + 1) + ' يجب أن تحتوي على مادتين على الأقل', 'Same-day group #' + (idx + 1) + ' must contain at least 2 courses.'));
       grp.forEach(function (c) {
-        if (!writtenCoursesSet.has(c)) throw new Error("المادة '" + c + "' في مجموعة نفس اليوم رقم " + (idx + 1) + ' ليست ضمن مواد الامتحان التحريري');
-        if (seen.has(c)) throw new Error("المادة '" + c + "' مكررة في أكثر من مجموعة نفس يوم");
+        if (!writtenCoursesSet.has(c)) throw new Error(trCore("المادة '" + c + "' في مجموعة نفس اليوم رقم " + (idx + 1) + ' ليست ضمن مواد الامتحان التحريري', "Course '" + c + "' in same-day group #" + (idx + 1) + ' is not a written-exam course.'));
+        if (seen.has(c)) throw new Error(trCore("المادة '" + c + "' مكررة في أكثر من مجموعة نفس يوم", "Course '" + c + "' is duplicated across multiple same-day groups."));
         seen.add(c);
       });
       for (var i = 0; i < grp.length; i++) {
         for (var j = i + 1; j < grp.length; j++) {
           if (effectivePairSet.has(grp[i] + '\u0000' + grp[j])) {
-            throw new Error("تعارض داخل مجموعة نفس اليوم رقم " + (idx + 1) + ": لا يمكن وضع '" + grp[i] + "' و'" + grp[j] + "' في نفس اليوم لوجود تعارض بينهما");
+            throw new Error(trCore("تعارض داخل مجموعة نفس اليوم رقم " + (idx + 1) + ": لا يمكن وضع '" + grp[i] + "' و'" + grp[j] + "' في نفس اليوم لوجود تعارض بينهما", "Conflict inside same-day group #" + (idx + 1) + ": cannot place '" + grp[i] + "' and '" + grp[j] + "' on the same day."));
           }
         }
       }

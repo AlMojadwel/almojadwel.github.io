@@ -1,5 +1,8 @@
 (function (global) {
   'use strict';
+  function trImp(ar, en) {
+    return (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang === 'en') ? en : ar;
+  }
 
   var ALIASES = {
     student: ['student_id', 'student', 'student code', 'code', 'كود الطالب', 'الكود', 'رقم الطالب', 'الرقم القومي'],
@@ -77,7 +80,7 @@
     var parser = new DOMParser();
     var doc = parser.parseFromString(htmlText, 'text/html');
     var allTables = Array.prototype.slice.call(doc.querySelectorAll('table'));
-    if (!allTables.length) throw new Error('لم أجد جدول HTML داخل ملف XLS');
+    if (!allTables.length) throw new Error(trImp('لم أجد جدول HTML داخل ملف XLS', 'No HTML table found inside the XLS file.'));
 
     // Leaf tables = tables that do not contain nested <table> elements
     var leafTables = allTables.filter(function (t) { return !t.querySelector('table'); });
@@ -211,11 +214,11 @@
 
     if (ext === '.xlsx' || ext === '.xlsm' || ext === '.xls') {
       if (typeof global.XLSX === 'undefined') {
-        throw new Error('مكتبة قراءة Excel (SheetJS) لم تتحمّل بعد. تأكد من اتصالك بالإنترنت أو احفظ الملف بصيغة CSV.');
+        throw new Error(trImp('مكتبة قراءة Excel (SheetJS) لم تتحمّل بعد. تأكد من اتصالك بالإنترنت أو احفظ الملف بصيغة CSV.', 'Excel library (SheetJS) has not loaded yet. Check your connection or save the file as CSV.'));
       }
       var wb = global.XLSX.read(bytes, { type: 'array', cellDates: false });
       var names = wb.SheetNames || [];
-      if (!names.length) throw new Error('الملف لا يحتوي على أوراق عمل');
+      if (!names.length) throw new Error(trImp('الملف لا يحتوي على أوراق عمل', 'The workbook contains no worksheets.'));
       var sel = (sheetName && names.indexOf(sheetName) >= 0) ? sheetName : names[0];
       var ws = wb.Sheets[sel];
       var rawRows = global.XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
@@ -231,7 +234,7 @@
       return { rows: cleanRows, sheets: names, selectedSheet: sel, format: ext };
     }
 
-    throw new Error('الصيغ المدعومة: XLSX وXLS وCSV');
+    throw new Error(trImp('الصيغ المدعومة: XLSX وXLS وCSV', 'Supported formats: XLSX, XLS, and CSV.'));
   }
 
   function guessHeader(rows) {
@@ -257,9 +260,9 @@
   async function inspectUpload(file, sheetName) {
     var parsed = await rowsFromFile(file, sheetName);
     var rows = parsed.rows;
-    if (!rows.length) throw new Error('الملف لا يحتوي على صفوف');
+    if (!rows.length) throw new Error(trImp('الملف لا يحتوي على صفوف', 'The file contains no rows.'));
     var headerI = guessHeader(rows);
-    var headers = (rows[headerI] || []).map(function (x, i) { return String(x || '').trim() || ('عمود ' + (i + 1)); });
+    var headers = (rows[headerI] || []).map(function (x, i) { return String(x || '').trim() || (trImp('عمود ', 'Column ') + (i + 1)); });
     var normalized = headers.map(norm);
     var mapping = {};
     Object.keys(ALIASES).forEach(function (field) {
@@ -285,10 +288,10 @@
     var parsed = await rowsFromFile(file, sheetName);
     var rows = parsed.rows;
     if (mapping.student === undefined || mapping.course === undefined) {
-      throw new Error('يجب تحديد عمود الطالب وعمود المادة على الأقل');
+      throw new Error(trImp('يجب تحديد عمود الطالب وعمود المادة على الأقل', 'At least Student ID and Course Name columns must be mapped.'));
     }
     headerRow = Number(headerRow) || 0;
-    if (headerRow < 0 || headerRow >= rows.length) throw new Error('رقم صف العناوين غير صحيح');
+    if (headerRow < 0 || headerRow >= rows.length) throw new Error(trImp('رقم صف العناوين غير صحيح', 'Invalid header row index.'));
 
     var studentAliases = new Set(ALIASES.student.map(norm));
     var courseAliases = new Set(ALIASES.course.map(norm));
@@ -321,7 +324,7 @@
       var code = get('course_code');
       if (code) {
         if (courseCodes[course] && courseCodes[course] !== code) {
-          throw new Error('اسم المادة ' + course + ' مرتبط بأكثر من كود؛ راجع ربط الأعمدة أو اختلاف أسماء المواد');
+          throw new Error(trImp('اسم المادة ' + course + ' مرتبط بأكثر من كود؛ راجع ربط الأعمدة أو اختلاف أسماء المواد', 'Course "' + course + '" is linked to multiple course codes; check column mapping or naming.'));
         }
         courseCodes[course] = code;
       }
@@ -397,7 +400,7 @@
   async function parseScheduleFile(file) {
     var parsed = await rowsFromFile(file, null);
     var rows = parsed.rows;
-    if (!rows.length) throw new Error('الملف فارغ ولا يحتوي على بيانات');
+    if (!rows.length) throw new Error(trImp('الملف فارغ ولا يحتوي على بيانات', 'The file is empty.'));
 
     var dateRe = /^\d{4}-\d{2}-\d{2}$/;
     var headerIdx = 0, dateCol = -1, courseCol = -1, parallelCol = -1;
@@ -414,7 +417,7 @@
     }
 
     if (dateCol < 0 || (courseCol < 0 && parallelCol < 0)) {
-      throw new Error('لم أتمكن من التعرف على أعمدة الجدول (التاريخ والمواد). تأكد من رفع ملف CSV أو Excel صادر من المنصة.');
+      throw new Error(trImp('لم أتمكن من التعرف على أعمدة الجدول (التاريخ والمواد). تأكد من رفع ملف CSV أو Excel صادر من المنصة.', 'Could not detect schedule columns (Date & Courses). Make sure you upload a CSV/Excel exported from the platform.'));
     }
 
     var schedule = {};
@@ -436,14 +439,14 @@
       }
     }
     if (!Object.keys(schedule).length) {
-      throw new Error('لم يتم العثور على أي مواد وتواريخ صالحة (YYYY-MM-DD) داخل الملف.');
+      throw new Error(trImp('لم يتم العثور على أي مواد وتواريخ صالحة (YYYY-MM-DD) داخل الملف.', 'No valid courses and dates (YYYY-MM-DD) found in the file.'));
     }
     return schedule;
   }
 
   function exportScheduleXlsxLocal(scheduleObj, title, courseCounts, includeCounts, isEn) {
     if (typeof global.XLSX === 'undefined') {
-      throw new Error('مكتبة تصدير Excel (SheetJS) غير متاحة حاليًا. يمكنك استخدام تصدير CSV أو الطباعة/PDF.');
+      throw new Error(trImp('مكتبة تصدير Excel (SheetJS) غير متاحة حاليًا. يمكنك استخدام تصدير CSV أو الطباعة/PDF.', 'Excel export library (SheetJS) is currently unavailable. Use CSV export or Print/PDF.'));
     }
     var byDate = {};
     Object.keys(scheduleObj || {}).forEach(function (c) {

@@ -69,6 +69,8 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   const repairMode = cfg.repairMode || 'both'; // 'both' | 'regret2' | 'mrvGreedy'
   const enableElitePool = cfg.enableElitePool !== false;
   const seedMode = cfg.seedMode || 'standard'; // 'standard' | 'student_aware'
+  const isEnW = cfg.lang === 'en';
+  function trW(ar, en) { return isEnW ? en : ar; }
 
   // 1. Hard conflict adjacency (respects manual overrides)
   const confAdjArr = Array.from({ length: numGroups }, () => []);
@@ -411,9 +413,9 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     const missingGroups = [];
     for (let g = 0; g < numGroups; g++) {
       if (ws[g] === -1) { missingGroups.push(g); continue; }
-      if (ws[g] < 0 || ws[g] >= numDays) { ok = false; warmStartRejectReason = 'يوم خارج النطاق المتاح'; break; }
+      if (ws[g] < 0 || ws[g] >= numDays) { ok = false; warmStartRejectReason = trW('يوم خارج النطاق المتاح', 'day outside eligible range'); break; }
       dl[ws[g]] += groupStudentCount[g];
-      if (maxCap > 0 && dl[ws[g]] > maxCap) { ok = false; warmStartRejectReason = 'تجاوز السعة اليومية (' + dl[ws[g]] + ' > ' + maxCap + ')'; break; }
+      if (maxCap > 0 && dl[ws[g]] > maxCap) { ok = false; warmStartRejectReason = trW('تجاوز السعة اليومية (' + dl[ws[g]] + ' > ' + maxCap + ')', 'daily capacity exceeded (' + dl[ws[g]] + ' > ' + maxCap + ')'); break; }
       const cNbs = confAdjT[g];
       for (let k = 0; k < cNbs.length; k++) wConf[cNbs[k] * numDays + ws[g]]++;
     }
@@ -422,7 +424,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
         const a = confEdges[i][0], b = confEdges[i][1];
         if (ws[a] !== -1 && ws[a] === ws[b]) {
           ok = false;
-          warmStartRejectReason = 'وجود تعارض في نفس اليوم داخل الجدول المرفوع';
+          warmStartRejectReason = trW('وجود تعارض في نفس اليوم داخل الجدول المرفوع', 'same-day conflict in uploaded schedule');
           break;
         }
       }
@@ -445,7 +447,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
           }
           if (cost < bestCost) { bestCost = cost; bestD = d; }
         }
-        if (bestD === -1) { ok = false; warmStartRejectReason = 'تعذر تسكين المواد غير المطابقة في الجدول المبدئي'; break; }
+        if (bestD === -1) { ok = false; warmStartRejectReason = trW('تعذر تسكين المواد غير المطابقة في الجدول المبدئي', 'could not place unmatched courses from warm-start'); break; }
         ws[g] = bestD;
         dl[bestD] += gStud;
         const cNbs = confAdjT[g];
@@ -566,7 +568,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       terminationReason: 'SEED_CONSTRUCTION_FAILED',
       seedUsed: seedUsed,
       instrumentation: inst,
-      message: 'لم يتمكن المحرك من بناء جدول ابتدائي صالح خلال المحاولات المتاحة (قد يوجد حل صالح لكن المحاولات الجشعة لم تصل إليه؛ جرّب زيادة عدد الأيام أو تغيير البذرة).'
+      message: trW('لم يتمكن المحرك من بناء جدول ابتدائي صالح خلال المحاولات المتاحة (قد يوجد حل صالح لكن المحاولات الجشعة لم تصل إليه؛ جرّب زيادة عدد الأيام أو تغيير البذرة).', 'Could not build a feasible initial schedule within available attempts (a feasible solution may exist; try adding more days or changing the seed).')
     });
     return;
   }
