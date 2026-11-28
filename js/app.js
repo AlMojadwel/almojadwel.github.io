@@ -29,6 +29,7 @@
     mapping: {},
     importInfo: null,
     conflicts: [],
+    lastConflictSummary: null,
     holidays: [], // [{ date: 'YYYY-MM-DD', countsAsStudy: true|false }]
     manualOverrides: [],
     titaniumLinks: [],
@@ -111,11 +112,16 @@
       if (state.courses.length) renderCourses();
     };
   }
+  function syncUnlimitedTimeUI() {
+    if (!$('unlimitedTime')) return;
+    var isUnlim = $('unlimitedTime').checked;
+    if ($('timeLimit')) $('timeLimit').disabled = isUnlim;
+    if ($('timeLimitWrap')) $('timeLimitWrap').style.opacity = isUnlim ? '0.5' : '1';
+    if ($('plateauStopWrap')) $('plateauStopWrap').classList.toggle('hidden', !isUnlim);
+  }
   if ($('unlimitedTime')) {
-    $('unlimitedTime').onchange = function () {
-      $('timeLimit').disabled = $('unlimitedTime').checked;
-      $('timeLimitWrap').style.opacity = $('unlimitedTime').checked ? '0.5' : '1';
-    };
+    $('unlimitedTime').onchange = syncUnlimitedTimeUI;
+    syncUnlimitedTimeUI();
   }
 
   function getMaxStudentsPerDay() {
@@ -145,8 +151,8 @@
   });
 
   // Static Browser Engine Status (No Server Required!)
-  state.serverVersion = '2.2.4';
-  if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 2.2.4', 'Browser Engine · 2.2.4');
+  state.serverVersion = '2.3.1';
+  if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 2.3.1', 'Browser Engine · 2.3.1');
 
   // Student Modal
   $('closeStudentModal').onclick = function () { $('studentModal').classList.add('hidden'); };
@@ -193,7 +199,7 @@
   $('previewImport').onclick = async function () {
     try {
       var file = $('registrationsFile').files[0];
-      if (!file) throw new Error('اختر ملف التسجيلات أولًا.');
+      if (!file) throw new Error(tr('اختر ملف التسجيلات أولًا.', 'Please select a registrations file first.'));
       var data = await window.Importers.inspectUpload(file, $('sheetName').value || null);
       state.importInfo = data;
       state.mapping = data.suggested_mapping;
@@ -216,7 +222,7 @@
       data.preview.forEach(function (row) {
         html += '<tr>' + data.headers.map(function (_, i) { return '<td>' + escapeHtml(row[i] || '') + '</td>'; }).join('') + '</tr>';
       });
-      $('importPreview').innerHTML = html + '</table><p>صف العناوين: ' + (data.header_row + 1) + ' · عدد الصفوف بعده: ' + data.row_count + ' · الصيغة: ' + data.format + '</p>';
+      $('importPreview').innerHTML = html + '</table><p>' + tr('صف العناوين: ', 'Header row: ') + (data.header_row + 1) + ' · ' + tr('عدد الصفوف بعده: ', 'Data rows: ') + data.row_count + ' · ' + tr('الصيغة: ', 'Format: ') + data.format + '</p>';
       $('importMapping').classList.remove('hidden');
       $('importResult').innerHTML = '<p class="success">' + tr('تمت قراءة الملف. راجع معاينة الأعمدة قبل الاستيراد.', 'File read successfully. Review column preview before importing.') + '</p>';
     } catch (e) { showError('importResult', e); }
@@ -231,7 +237,7 @@
         if (v !== '') mapping[key] = Number(v);
       });
       if (mapping.student === undefined || mapping.course === undefined) {
-        throw new Error('حدد عمود الطالب وعمود المادة.');
+        throw new Error(tr('حدد عمود الطالب وعمود المادة.', 'Please map at least Student ID and Course Name columns.'));
       }
       var data = await window.Importers.parseRegistrations(file, mapping, state.importInfo.header_row, $('sheetName').value || null);
 
@@ -268,9 +274,9 @@
       renderConflictReport(state.conflicts);
 
       var noteParts = [];
-      if (restoredCount > 0) noteParts.push('تم استرجاع إعدادات محفوظة لـ ' + restoredCount + ' مادة تلقائيًا.');
+      if (restoredCount > 0) noteParts.push(tr('تم استرجاع إعدادات محفوظة لـ ' + restoredCount + ' مادة تلقائيًا.', 'Auto-restored saved settings for ' + restoredCount + ' course(s).'));
       if (data.courses_without_dates && data.courses_without_dates.length) {
-        noteParts.push('تم اقتراح المواد التي بدون تاريخ امتحان في الملف (' + data.courses_without_dates.join('، ') + ') كغير تحريرية — راجعها وعدّلها إذا لزم.');
+        noteParts.push(tr('تم اقتراح المواد التي بدون تاريخ امتحان في الملف (' + data.courses_without_dates.join('، ') + ') كغير تحريرية — راجعها وعدّلها إذا لزم.', 'Courses without dates in file (' + data.courses_without_dates.join(', ') + ') were suggested as non-written — review if needed.'));
       }
       $('importResult').innerHTML =
         '<div class="metric-grid">' +
@@ -316,7 +322,7 @@
       var defDays = state.difficultyTargets[diff] !== undefined ? state.difficultyTargets[diff] : 1;
       var curVal = (state.courseTargets[c] !== undefined && state.courseTargets[c] !== null && state.courseTargets[c] !== '') ? String(state.courseTargets[c]) : '';
       html += '<tr>' +
-        '<td>' + q + (state.courseCodes[c] ? '<div class="muted">كود: ' + escapeHtml(state.courseCodes[c]) + '</div>' : '') + '</td>' +
+        '<td>' + q + (state.courseCodes[c] ? '<div class="muted">' + tr('كود: ', 'Code: ') + escapeHtml(state.courseCodes[c]) + '</div>' : '') + '</td>' +
         '<td><label class="inline-check"><input type="checkbox" data-course="' + q + '" ' + (state.examRequired[c] ? 'checked' : '') + '> ' + tr('نعم', 'Yes') + '</label></td>' +
         '<td><select data-difficulty="' + q + '"><option value="easy" ' + (diff === 'easy' ? 'selected' : '') + '>' + tr('سهلة', 'Easy') + '</option><option value="medium" ' + (diff === 'medium' ? 'selected' : '') + '>' + tr('متوسطة', 'Medium') + '</option><option value="hard" ' + (diff === 'hard' ? 'selected' : '') + '>' + tr('صعبة', 'Hard') + '</option></select></td>' +
         '<td><input type="number" min="0" max="7" style="width:115px;padding:7px;" data-course-target="' + q + '" value="' + escapeHtml(curVal) + '" placeholder="' + tr('افتراضي', 'Default') + ' (' + defDays + ')"></td>' +
@@ -333,7 +339,7 @@
         var c = el.getAttribute('data-difficulty');
         var defD = state.difficultyTargets[el.value] !== undefined ? state.difficultyTargets[el.value] : 1;
         var tInp = document.querySelector('[data-course-target="' + CSS.escape(c) + '"]');
-        if (tInp) tInp.placeholder = 'افتراضي (' + defD + ')';
+        if (tInp) tInp.placeholder = tr('افتراضي', 'Default') + ' (' + defD + ')';
       };
     });
   }
@@ -398,8 +404,8 @@
       renderCourses();
       renderConstraintPickers();
       await rebuildConflicts();
-      $('importResult').innerHTML = '<p class="success">تم تحميل إعدادات المواد المحفوظة وتطبيقها بنجاح.</p>';
-    } catch (e) { showError('importResult', new Error('تعذر قراءة ملف الإعدادات: ' + e.message)); }
+      $('importResult').innerHTML = '<p class="success">' + tr('تم تحميل إعدادات المواد المحفوظة وتطبيقها بنجاح.', 'Saved course settings loaded and applied successfully.') + '</p>';
+    } catch (e) { showError('importResult', new Error(tr('تعذر قراءة ملف الإعدادات: ', 'Failed to read settings file: ') + e.message)); }
     ev.target.value = '';
   };
 
@@ -416,7 +422,7 @@
     $('ovCourseB').innerHTML = opts;
     $('titaniumPicker').innerHTML = wc.map(function (c) {
       return '<label class="titanium-opt"><input type="checkbox" class="tit-chk" value="' + escapeHtml(c) + '"> ' + escapeHtml(c) + '</label>';
-    }).join('') || '<span class="muted">استورد المواد أولًا.</span>';
+    }).join('') || '<span class="muted">' + tr('استورد المواد أولًا.', 'Import courses first.') + '</span>';
     renderOverridesList();
     renderTitaniumList();
   }
@@ -427,7 +433,7 @@
       return;
     }
     $('overrideList').innerHTML = state.manualOverrides.map(function (ov, idx) {
-      var act = ov.action === 'add' ? 'إضافة تعارض' : 'إزالة تعارض';
+      var act = ov.action === 'add' ? tr('إضافة تعارض', 'Add conflict') : tr('إزالة تعارض', 'Remove conflict');
       var rText = ov.reason ? ' (' + ov.reason + ')' : '';
       return '<span class="holiday-chip">' + escapeHtml(act + ': ' + ov.course_a + ' × ' + ov.course_b + rText) + ' <button type="button" data-rm-ov="' + idx + '">×</button></span>';
     }).join('');
@@ -441,7 +447,7 @@
 
   $('addOverrideBtn').onclick = function () {
     var a = $('ovCourseA').value, b = $('ovCourseB').value, act = $('ovAction').value, reason = $('ovReason').value.trim();
-    if (!a || !b || a === b) { showError('conflictReport', new Error('اختر مادتين مختلفتين للتعديل اليدوي.')); return; }
+    if (!a || !b || a === b) { showError('conflictReport', new Error(tr('اختر مادتين مختلفتين للتعديل اليدوي.', 'Select two different courses for a manual override.'))); return; }
     state.manualOverrides.push({ course_a: a, course_b: b, action: act, reason: reason });
     $('ovReason').value = '';
     renderOverridesList();
@@ -453,7 +459,7 @@
       return;
     }
     $('titaniumList').innerHTML = state.titaniumLinks.map(function (grp, idx) {
-      return '<span class="holiday-chip">مجموعة #' + (idx + 1) + ': ' + escapeHtml(grp.join(' + ')) + ' <button type="button" data-rm-tit="' + idx + '">×</button></span>';
+      return '<span class="holiday-chip">' + tr('مجموعة #', 'Group #') + (idx + 1) + ': ' + escapeHtml(grp.join(' + ')) + ' <button type="button" data-rm-tit="' + idx + '">×</button></span>';
     }).join('');
     document.querySelectorAll('[data-rm-tit]').forEach(function (b) {
       b.onclick = function () {
@@ -465,7 +471,7 @@
 
   $('addTitaniumBtn').onclick = function () {
     var selected = Array.prototype.slice.call(document.querySelectorAll('.tit-chk:checked')).map(function (x) { return x.value; });
-    if (selected.length < 2) { showError('conflictReport', new Error('اختر مادتين على الأقل لإنشاء مجموعة نفس يوم.')); return; }
+    if (selected.length < 2) { showError('conflictReport', new Error(tr('اختر مادتين على الأقل لإنشاء مجموعة نفس يوم.', 'Select at least 2 courses to create a same-day group.'))); return; }
     state.titaniumLinks.push(selected);
     document.querySelectorAll('.tit-chk:checked').forEach(function (x) { x.checked = false; });
     renderTitaniumList();
@@ -494,7 +500,7 @@
 
   async function rebuildConflicts() {
     try {
-      if (!state.registrations) throw new Error('استورد بيانات الطلاب أولًا.');
+      if (!state.registrations) throw new Error(tr('استورد بيانات الطلاب أولًا.', 'Please import student registrations first.'));
       readCourseSettings();
       var builtC = window.Core.buildConflicts(state.registrations, state.examRequired);
       var writtenSet = new Set(builtC.courses.filter(function (c) { return window.Core.requiredExam(c, state.examRequired); }));
@@ -508,26 +514,41 @@
         titanium_links: validL
       };
       state.conflicts = d.effective_conflicts || [];
+      state.lastConflictSummary = {
+        totalCourses: d.courses.length,
+        writtenCount: writtenCourses().length,
+        regConflictCount: (d.registration_conflicts || []).length,
+        effConflictCount: state.conflicts.length
+      };
       renderConflictReport(state.conflicts);
-      var n = writtenCourses().length;
-      $('conflictReport').insertAdjacentHTML('afterbegin', '<div class="metric-grid"><div class="metric">كل المواد<b>' + d.courses.length + '</b></div><div class="metric">مواد الامتحان التحريري<b>' + n + '</b></div><div class="metric">تعارضات التسجيلات<b>' + (d.registration_conflicts || []).length + '</b></div><div class="metric">التعارضات الفعّالة<b>' + state.conflicts.length + '</b></div></div><div class="info-note"><b>معنى أزواج التعارض:</b> كل زوج مادتين يُحسب مرة واحدة. التعديلات اليدوية محفوظة بشكل منفصل عن تعارضات التسجيلات الأصلية.</div>');
-      $('importResult').innerHTML = '<p class="success">تم حفظ إعدادات المواد وإعادة حساب التعارضات.</p>';
+      $('importResult').innerHTML = '<p class="success">' + tr('تم حفظ إعدادات المواد وإعادة حساب التعارضات.', 'Course settings saved and conflicts rebuilt.') + '</p>';
     } catch (e) { showError('conflictReport', e); }
   }
 
   function renderConflictReport(conflicts) {
+    var summaryHtml = '';
+    if (state.lastConflictSummary) {
+      var s = state.lastConflictSummary;
+      summaryHtml = '<div class="metric-grid">' +
+        '<div class="metric">' + tr('كل المواد', 'All Courses') + '<b>' + s.totalCourses + '</b></div>' +
+        '<div class="metric">' + tr('مواد الامتحان التحريري', 'Written-Exam Courses') + '<b>' + s.writtenCount + '</b></div>' +
+        '<div class="metric">' + tr('تعارضات التسجيلات', 'Registration Conflicts') + '<b>' + s.regConflictCount + '</b></div>' +
+        '<div class="metric">' + tr('التعارضات الفعّالة', 'Effective Conflicts') + '<b>' + s.effConflictCount + '</b></div>' +
+      '</div><div class="info-note"><b>' + tr('معنى أزواج التعارض:', 'Conflict Pairs Explained:') + '</b> ' +
+      tr('كل زوج مادتين يُحسب مرة واحدة. التعديلات اليدوية محفوظة بشكل منفصل عن تعارضات التسجيلات الأصلية.', 'Each pair of courses is counted once. Manual overrides are stored separately from raw registration conflicts.') + '</div>';
+    }
     if (!conflicts || !conflicts.length) {
-      $('conflictReport').innerHTML = '<p class="success">' + tr('لا توجد تعارضات بين المواد التي تتطلب امتحانًا تحريريًا.', 'No conflicts among written-exam courses.') + '</p>';
+      $('conflictReport').innerHTML = summaryHtml + '<p class="success">' + tr('لا توجد تعارضات بين المواد التي تتطلب امتحانًا تحريريًا.', 'No conflicts among written-exam courses.') + '</p>';
       return;
     }
     var courses = writtenCourses();
-    var h = '<div class="course-filter"><label>' + tr('اختر مادة لعرض تعارضاتها', 'Filter conflicts by course') + '<select id="conflictCourseFilter"><option value="">' + tr('كل المواد', 'All Courses') + '</option>' + courses.map(function (c) { return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>'; }).join('') + '</select></label><span class="muted">كل مادة تظهر مرة كعنوان، وتحتها قائمة المواد المتعارضة معها.</span></div><div id="conflictGroups">';
+    var h = summaryHtml + '<div class="course-filter"><label>' + tr('اختر مادة لعرض تعارضاتها', 'Filter conflicts by course') + '<select id="conflictCourseFilter"><option value="">' + tr('كل المواد', 'All Courses') + '</option>' + courses.map(function (c) { return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>'; }).join('') + '</select></label><span class="muted">' + tr('كل مادة تظهر مرة كعنوان، وتحتها قائمة المواد المتعارضة معها.', 'Each course appears once as a heading with its conflicting courses listed underneath.') + '</span></div><div id="conflictGroups">';
     courses.forEach(function (c) {
       var rel = conflicts.filter(function (x) { return x.course_a === c || x.course_b === c; }).map(function (x) {
         return { name: x.course_a === c ? x.course_b : x.course_a, count: x.shared_students || 0 };
       }).sort(function (a, b) { return b.count - a.count; });
       if (!rel.length) return;
-      h += '<details class="conflict-course" data-conflict-course="' + escapeHtml(c) + '" open><summary>' + escapeHtml(c) + '<span class="summary-count">' + rel.length + ' مواد متعارضة</span></summary><table><tr><th>' + tr('المادة المتعارضة معها', 'Conflicting Course') + '</th><th>' + tr('الطلاب المشتركون', 'Shared Students') + '</th></tr>' + rel.map(function (x) { return '<tr><td>' + escapeHtml(x.name) + '</td><td>' + x.count + '</td></tr>'; }).join('') + '</table></details>';
+      h += '<details class="conflict-course" data-conflict-course="' + escapeHtml(c) + '" open><summary>' + escapeHtml(c) + '<span class="summary-count">' + rel.length + ' ' + tr('مواد متعارضة', 'conflicting courses') + '</span></summary><table><tr><th>' + tr('المادة المتعارضة معها', 'Conflicting Course') + '</th><th>' + tr('الطلاب المشتركون', 'Shared Students') + '</th></tr>' + rel.map(function (x) { return '<tr><td>' + escapeHtml(x.name) + '</td><td>' + x.count + '</td></tr>'; }).join('') + '</table></details>';
     });
     $('conflictReport').innerHTML = h + '</div>';
     $('conflictCourseFilter').onchange = function () {
@@ -566,7 +587,7 @@
   }
   $('addHoliday').onclick = function () {
     var d = $('holidayDate').value;
-    if (!d) { showError('calendarResult', new Error('اختر تاريخ الإجازة أولًا.')); return; }
+    if (!d) { showError('calendarResult', new Error(tr('اختر تاريخ الإجازة أولًا.', 'Please select a holiday date first.'))); return; }
     var countsStudy = $('holidayCountsStudy').checked;
     state.holidays = state.holidays.filter(function (h) { return h.date !== d; });
     state.holidays.push({ date: d, countsAsStudy: countsStudy });
@@ -613,10 +634,10 @@
         var iso = curY + '-' + String(curM + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
         var cls = 'out', title = iso;
         if (dtObj >= startD && dtObj <= endD) {
-          if (nonStudyHolSet.has(iso)) { cls = 'hol-nostudy'; title = iso + ' (إجازة لا تُحسب للمذاكرة)'; }
-          else if (studyHolSet.has(iso)) { cls = 'hol-study'; title = iso + ' (إجازة تُحسب مذاكرة)'; }
-          else if (blockedSet.has(pyWeekday(dtObj.getDay()))) { cls = 'weekly'; title = iso + ' (إجازة أسبوعية)'; }
-          else if (eligibleSet.has(iso)) { cls = 'exam'; title = iso + ' (يوم امتحان متاح)'; }
+          if (nonStudyHolSet.has(iso)) { cls = 'hol-nostudy'; title = iso + tr(' (إجازة لا تُحسب للمذاكرة)', ' (Non-study holiday)'); }
+          else if (studyHolSet.has(iso)) { cls = 'hol-study'; title = iso + tr(' (إجازة تُحسب مذاكرة)', ' (Study holiday)'); }
+          else if (blockedSet.has(pyWeekday(dtObj.getDay()))) { cls = 'weekly'; title = iso + tr(' (إجازة أسبوعية)', ' (Weekly off)'); }
+          else if (eligibleSet.has(iso)) { cls = 'exam'; title = iso + tr(' (يوم امتحان متاح)', ' (Eligible exam day)'); }
         }
         html += '<div class="cal-cell ' + cls + '" title="' + title + '">' + day + '</div>';
       }
@@ -646,7 +667,7 @@
         eligDays = hRes.dates;
         calEndIso = hRes.endDate;
       } else {
-        if (!payload.end_date) throw new Error('يجب تحديد تاريخ النهاية في وضع الفترة الثابتة');
+        if (!payload.end_date) throw new Error(tr('يجب تحديد تاريخ النهاية في وضع الفترة الثابتة', 'End date is required in Fixed Date Range mode.'));
         eligDays = window.Core.eligibleDates(payload.start_date, payload.end_date, payload.blocked_weekdays, allH);
         calEndIso = payload.end_date;
       }
@@ -744,7 +765,7 @@
             var ex = myCoursesMap[c];
             if (!ex) return '<span class="vis-pill">' + escapeHtml(c) + '</span>';
             var warn = ex.gap_before !== null && (ex.gap_before === 0 || ex.gap_before < ex.target_days);
-            var gLabel = ex.gap_before === null ? 'أول' : (ex.gap_before + 'ي');
+            var gLabel = ex.gap_before === null ? tr('أول', '1st') : (ex.gap_before + tr('ي', 'd'));
             return '<span class="vis-pill ' + (warn ? 'mine-warn' : 'mine') + '">' + escapeHtml(c) + ' (' + gLabel + ')</span>';
           }).join('');
           return '<div class="' + cardCls + '"><div class="vis-day-title">' + escapeHtml(arDayName(d)) + ' · <span class="day-sub">' + escapeHtml(d) + '</span></div>' + pills + '</div>';
@@ -784,10 +805,10 @@
   }
 
   function renderWorstStudentsHtml(cases, searchId) {
-    if (!cases || !cases.length) return '<p class="muted">لا توجد بيانات طلاب لعرضها.</p>';
+    if (!cases || !cases.length) return '<p class="muted">' + tr('لا توجد بيانات طلاب لعرضها.', 'No student data to display.') + '</p>';
     return '<div class="flex-between" style="margin:8px 0;">' +
       '<input type="text" id="' + searchId + '" class="student-search" style="margin:0;" placeholder="' + tr('ابحث بكود أي طالب من الـ ' + cases.length + ' طالب...', 'Search any student ID (' + cases.length + ' total)...') + '">' +
-      '<span id="' + searchId + '_info" class="muted">عرض أعلى ' + Math.min(20, cases.length) + ' طالبًا ضغطًا من إجمالي ' + cases.length + ' طالب (اكتب الكود للبحث في الكل)</span>' +
+      '<span id="' + searchId + '_info" class="muted">' + tr('عرض أعلى ' + Math.min(20, cases.length) + ' طالبًا ضغطًا من إجمالي ' + cases.length + ' طالب (اكتب الكود للبحث في الكل)', 'Showing top ' + Math.min(20, cases.length) + ' pressured of ' + cases.length + ' students (type ID to search all)') + '</span>' +
       '</div>' +
       '<div class="preview-wrap"><table>' +
       '<thead><tr><th>' + tr('كود الطالب', 'Student ID') + '</th><th>' + tr('الجدول', 'Timetable') + '</th><th>' + tr('الامتحانات', 'Exams') + '</th><th>' + tr('أقصى سلسلة', 'Max Streak') + '</th><th>' + tr('عدد التتاليات', 'Consec. Pairs') + '</th><th>' + tr('فواصل المذاكرة', 'Study Gaps') + '</th><th>' + tr('نقص الاستعداد', 'Prep Shortfalls') + '</th></tr></thead>' +
@@ -810,7 +831,7 @@
       }
       var shown = q ? matched.slice(0, 50) : matched.slice(0, 20);
       if (!shown.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center;">لم يتم العثور على طالب بهذا الكود.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center;">' + tr('لم يتم العثور على طالب بهذا الكود.', 'No student found matching this ID.') + '</td></tr>';
       } else {
         tbody.innerHTML = shown.map(function (m) { return buildStudentRowHtml(m.item, m.idx); }).join('');
       }
@@ -982,7 +1003,7 @@
   function renderMetricCards(metrics) {
     return '<div class="metric-grid">' + metrics.map(function (m) {
       var tipAttr = m[2] ? (' data-tip="' + escapeHtml(m[2]) + '"') : '';
-      var qIcon = m[2] ? ('<button type="button" class="metric-q"' + tipAttr + ' aria-label="' + escapeHtml(m[2]) + '" onclick="this.classList.toggle(\'tip-open\')">؟</button>') : '';
+      var qIcon = m[2] ? ('<button type="button" class="metric-q"' + tipAttr + ' aria-label="' + escapeHtml(m[2]) + '" onclick="this.classList.toggle(\'tip-open\')">' + tr('؟', '?') + '</button>') : '';
       return '<div class="metric"><span class="metric-lbl"><span>' + m[0] + '</span>' + qIcon + '</span><b>' + m[1] + '</b></div>';
     }).join('') + '</div>';
   }
@@ -1317,9 +1338,9 @@
 
   $('runEval').onclick = async function () {
     try {
-      if (!state.registrations) throw new Error('استورد بيانات الطلاب أولًا من تبويب بيانات الطلاب والمواد.');
+      if (!state.registrations) throw new Error(tr('استورد بيانات الطلاب أولًا من تبويب بيانات الطلاب والمواد.', 'Please import student registrations first from the Students & Courses tab.'));
       var file = $('scheduleFile').files[0];
-      if (!file) throw new Error('اختر ملف الجدول أولًا.');
+      if (!file) throw new Error(tr('اختر ملف الجدول أولًا.', 'Please select a schedule file first.'));
       readCourseSettings();
       var schedule = await parseScheduleFileViaApi(file);
       readTargetsFromUI();
@@ -1352,7 +1373,7 @@
     if (!res) return;
     var badge = '<span class="status-badge status-' + escapeHtml(res.status) + '">' + tr('حالة المحرك: ', 'Engine Status: ') + escapeHtml(res.status) + '</span>';
     if (!res.solutions || !res.solutions.length) {
-      $('generateResult').innerHTML = badge + '<p class="danger">' + escapeHtml(res.message || 'لم يتم إيجاد حل.') + '</p>';
+      $('generateResult').innerHTML = badge + '<p class="danger">' + escapeHtml(res.message || tr('لم يتم إيجاد حل.', 'No feasible schedule found.')) + '</p>';
       return;
     }
     var sol = res.solutions[state.activeSolutionIdx] || res.solutions[0];
@@ -1365,12 +1386,12 @@
     if (!sol._redo) sol._redo = [];
     var ev = sol.evaluation;
     var gapBadge = sol.optimality_gap_pct !== null && sol.optimality_gap_pct !== undefined
-      ? ' <span class="badge badge-blue adv-only">فجوة الإثبات: ' + sol.optimality_gap_pct + '% (الضرر: ' + sol.objective_value + ' / الحد النظري: ' + sol.best_bound + ')</span>'
+      ? ' <span class="badge badge-blue adv-only">' + tr('فجوة الإثبات: ', 'Optimality Gap: ') + sol.optimality_gap_pct + '% (' + tr('الضرر: ', 'Penalty: ') + sol.objective_value + ' / ' + tr('الحد النظري: ', 'Bound: ') + sol.best_bound + ')</span>'
       : '';
 
     var warnHtml = '';
     if (res.warm_start_warnings && res.warm_start_warnings.length) {
-      warnHtml = '<div class="notice" style="margin:10px 0;"><b>⚠️ ملاحظة حول الجدول المبدئي:</b><br>' +
+      warnHtml = '<div class="notice" style="margin:10px 0;"><b>⚠️ ' + tr('ملاحظة حول الجدول المبدئي:', 'Warm-Start Notice:') + '</b><br>' +
         res.warm_start_warnings.map(escapeHtml).join('<br>') + '</div>';
     }
 
@@ -1448,13 +1469,13 @@
             var cnt = cCounts[c] !== undefined ? cCounts[c] : 0;
             var cntSpan = showCounts ? ' <span class="course-cnt-subtle">(' + cnt + ')</span>' : '';
             var cls = 'course-pill' + (conflictSet[c] ? ' conflict-pill' : '');
-            return '<span class="' + cls + '" draggable="true" data-drag-course="' + escapeHtml(c) + '" title="اسحب المادة لنقلها ليوم آخر">' + escapeHtml(c) + cntSpan + '</span>';
+            return '<span class="' + cls + '" draggable="true" data-drag-course="' + escapeHtml(c) + '" title="' + tr('اسحب المادة لنقلها ليوم آخر', 'Drag course to move it to another day') + '">' + escapeHtml(c) + cntSpan + '</span>';
           }).join('')
-        : '<span class="muted">يوم متاح فارغ — اسحب مادة هنا</span>';
+        : '<span class="muted">' + tr('يوم متاح فارغ — اسحب مادة هنا', 'Empty eligible day — drag a course here') + '</span>';
       var totTd = '';
       if (showCounts) {
         var totBadge = dayCourses.length
-          ? '<span class="badge ' + (load.exceeds_capacity ? 'badge-red' : 'badge-green') + '">' + load.total_students + ' طالب' + (load.exceeds_capacity ? ' ⚠️' : '') + '</span>'
+          ? '<span class="badge ' + (load.exceeds_capacity ? 'badge-red' : 'badge-green') + '">' + load.total_students + ' ' + tr('طالب', 'students') + (load.exceeds_capacity ? ' ⚠️' : '') + '</span>'
           : '<span class="muted">0</span>';
         totTd = '<td>' + totBadge + '</td>';
       }
@@ -1484,7 +1505,23 @@
       (res.termination_reason ? ' <span class="badge badge-amber">' + tr('سبب التوقف: ', 'Stop: ') + escapeHtml(res.termination_reason) + '</span>' : '') +
       (sol.seed_used !== undefined ? ' <span class="badge badge-blue">Seed: ' + escapeHtml(sol.seed_used) + '</span>' : '') +
       '</div>';
-    $('generateResult').innerHTML = metaPills + gapBadge + '<p>' + escapeHtml(res.message) + '</p>' + warnHtml + conflictAlertHtml + tabs +
+    var spanTryHtml = '';
+    if (res.mode === 'auto' && res.eligible_date_count) {
+      var curDays = res.eligible_date_count;
+      var curExtra = (res.extra_span_days_applied !== undefined && res.extra_span_days_applied !== null)
+        ? res.extra_span_days_applied
+        : (Number($('extraSpanDays') ? $('extraSpanDays').value : 3) || 0);
+      var canLess = curExtra > 0;
+      var canMore = curExtra < 15;
+      spanTryHtml = '<div class="span-try-bar">' +
+        '<span>📅 <b>' + tr('اختبار مدة بديلة (المدة الحالية: ' + curDays + ' يومًا متاحًا):', 'Explore Alternative Span (current: ' + curDays + ' eligible days):') + '</b> ' +
+        '<span class="muted">' + tr('يُحفظ الجدول الحالي تلقائيًا في تبويب المقارنة قبل التشغيل.', 'Current schedule is auto-saved to Compare before re-running.') + '</span></span>' +
+        '<div class="btn-row">' +
+          '<button type="button" id="tryLessDayBtn" ' + (canLess ? '' : 'disabled') + '>' + tr('➖ جرّب يوم أقل (' + (curDays - 1) + ')', '➖ Try 1 Day Less (' + (curDays - 1) + ')') + '</button>' +
+          '<button type="button" id="tryMoreDayBtn" style="background:#0369a1;color:#fff;" ' + (canMore ? '' : 'disabled') + '>' + tr('➕ جرّب يوم زيادة (' + (curDays + 1) + ')', '➕ Try 1 Day More (' + (curDays + 1) + ')') + '</button>' +
+        '</div></div>';
+    }
+    $('generateResult').innerHTML = metaPills + gapBadge + '<p>' + escapeHtml(res.message) + '</p>' + warnHtml + conflictAlertHtml + tabs + spanTryHtml +
       renderMetricCards(metrics) + renderMetricsGuideHtml() +
       '<h3>' + tr('الجدول المقترح (البديل #', 'Proposed Schedule (Option #') + sol.solution_index + ')</h3>' +
       toolbarHtml +
@@ -1516,7 +1553,7 @@
 
     async function moveCourseToDate(courseName, newDate) {
       if (!courseName || !newDate || sol.schedule[courseName] === newDate) return;
-      if ($('manualEditMsg')) $('manualEditMsg').textContent = 'جاري إعادة التقييم...';
+      if ($('manualEditMsg')) $('manualEditMsg').textContent = tr('جاري إعادة التقييم...', 'Re-evaluating...');
       try {
         var prevSnapshot = Object.assign({}, sol.schedule);
         var updated = Object.assign({}, sol.schedule);
@@ -1532,7 +1569,7 @@
         sol.evaluation = newEv;
         renderGeneratedSolutions();
       } catch (err) {
-        if ($('manualEditMsg')) $('manualEditMsg').textContent = 'خطأ: ' + (err.message || err);
+        if ($('manualEditMsg')) $('manualEditMsg').textContent = tr('خطأ: ', 'Error: ') + (err.message || err);
       }
     }
 
@@ -1673,14 +1710,53 @@
 
     if ($('continueOptBtn')) {
       $('continueOptBtn').onclick = function () {
-        setWarmStart(sol.schedule, 'البديل #' + sol.solution_index + ' (ضرر: ' + currentObj + ')');
+        setWarmStart(sol.schedule, tr('البديل #', 'Option #') + sol.solution_index + ' (' + tr('ضرر: ', 'pen: ') + currentObj + ')');
         window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+    }
+
+    function autoSaveCurrentToCompare() {
+      var already = state.comparedSchedules.some(function (it) {
+        return it.schedule && window.Core.scheduleSimilarity(it.schedule, sol.schedule) >= 0.999;
+      });
+      if (!already) {
+        var lbl = tr(
+          'تلقائي (' + res.eligible_date_count + ' يوم · ضرر ' + currentObj + ')',
+          'Auto (' + res.eligible_date_count + 'd · pen ' + currentObj + ')'
+        );
+        state.comparedSchedules.push({ label: lbl, data: ev, schedule: Object.assign({}, sol.schedule) });
+        state.activeCompareIdx = state.comparedSchedules.length - 1;
+        renderComparisonTable();
+        renderEvaluationDetail(state.comparedSchedules[state.activeCompareIdx]);
+      }
+    }
+
+    if ($('tryLessDayBtn')) {
+      $('tryLessDayBtn').onclick = function () {
+        var curExtra = (res.extra_span_days_applied !== undefined && res.extra_span_days_applied !== null)
+          ? res.extra_span_days_applied
+          : (Number($('extraSpanDays') ? $('extraSpanDays').value : 3) || 0);
+        if (curExtra <= 0) return;
+        autoSaveCurrentToCompare();
+        if ($('extraSpanDays')) $('extraSpanDays').value = String(curExtra - 1);
+        $('runGenerate').click();
+      };
+    }
+    if ($('tryMoreDayBtn')) {
+      $('tryMoreDayBtn').onclick = function () {
+        var curExtra = (res.extra_span_days_applied !== undefined && res.extra_span_days_applied !== null)
+          ? res.extra_span_days_applied
+          : (Number($('extraSpanDays') ? $('extraSpanDays').value : 3) || 0);
+        if (curExtra >= 15) return;
+        autoSaveCurrentToCompare();
+        if ($('extraSpanDays')) $('extraSpanDays').value = String(curExtra + 1);
+        $('runGenerate').click();
       };
     }
 
     $('sendToCompareBtn').onclick = function () {
       state.comparedSchedules.push({
-        label: 'جدول المحرك (البديل #' + sol.solution_index + ')',
+        label: tr('جدول المحرك (البديل #', 'Generated (Option #') + sol.solution_index + ')',
         data: ev,
         schedule: sol.schedule
       });
@@ -1692,12 +1768,12 @@
 
     if ($('exportGenXlsx')) {
       $('exportGenXlsx').onclick = function () {
-        exportScheduleXlsx(sol.schedule, 'جدول الامتحانات المقترح — البديل #' + sol.solution_index, ev.course_student_counts || {}, showCounts);
+        exportScheduleXlsx(sol.schedule, tr('جدول الامتحانات المقترح — البديل #', 'Proposed Exam Schedule — Option #') + sol.solution_index, ev.course_student_counts || {}, showCounts);
       };
     }
     if ($('printGenBtn')) {
       $('printGenBtn').onclick = function () {
-        printPrettySchedule(sol.by_date, ev, 'جدول الامتحانات المقترح — البديل #' + sol.solution_index, showCounts);
+        printPrettySchedule(sol.by_date, ev, tr('جدول الامتحانات المقترح — البديل #', 'Proposed Exam Schedule — Option #') + sol.solution_index, showCounts);
       };
     }
     if ($('manualEditCourse') && $('manualEditDate')) {
@@ -1747,7 +1823,7 @@
       smart_local_search: 'تحسين أولي فائق السرعة (توزيع المواد الصعبة بعد الإجازات وتبديل الأيام)...',
       optimizing: 'تحسين الجدول وتقليل التتاليات والضغط...'
     };
-    var phaseTxt = phaseMap[progress.phase] || 'جاري البحث...';
+    var phaseTxt = phaseMap[progress.phase] || tr('جاري البحث...', 'Searching...');
     var objTxt = progress.live_objective !== null && progress.live_objective !== undefined ? progress.live_objective : '—';
     var boundTxt = progress.live_best_bound !== null && progress.live_best_bound !== undefined ? progress.live_best_bound : '—';
     var sinceLast = progress.seconds_since_last_improvement !== undefined ? progress.seconds_since_last_improvement : 0;
@@ -1778,7 +1854,7 @@
         '<span>' + tr('محاولات مفحوصة', 'Moves Tested') + ': <b>' + ((progress.moves_evaluated || 0).toLocaleString()) + '</b></span>' +
       '</div>' +
       '<div class="conv-banner conv-' + escapeHtml(conv) + '">' + escapeHtml(convMsg) + '</div>' +
-      '<div class="live-dhikr">✨ اغتنم وقت الانتظار: <b>' + escapeHtml(getLiveDhikr(progress.elapsed_seconds || 0)) + '</b></div>';
+      '<div class="live-dhikr">✨ ' + tr('اغتنم وقت الانتظار:', 'While waiting:') + ' <b>' + escapeHtml(getLiveDhikr(progress.elapsed_seconds || 0)) + '</b></div>';
   }
 
   function clearPoll() {
@@ -1822,7 +1898,7 @@
         consecutive_3_mode: $('consec3Mode').value,
         fairness_multi_consec: $('fairnessMulti').checked,
         extra_span_days: Number($('extraSpanDays').value) || 0,
-        auto_stop_plateau_seconds: ($('autoStopPlateau') && $('autoStopPlateau').checked) ? Math.max(5, Number($('plateauSeconds') ? $('plateauSeconds').value : 35) || 35) : 0,
+        auto_stop_plateau_seconds: (unlimited && $('autoStopPlateau') && $('autoStopPlateau').checked) ? Math.max(5, Number($('plateauSeconds') ? $('plateauSeconds').value : 35) || 35) : 0,
         max_students_per_day: getMaxStudentsPerDay(),
         initial_schedule: state.warmStartSchedule || null,
         seed: ($('solverSeed') && $('solverSeed').value.trim()) ? Number($('solverSeed').value) : null,
@@ -1967,10 +2043,10 @@
   // Warm-Start (Improve from existing CSV or previous solution)
   function setWarmStart(scheduleObj, label) {
     state.warmStartSchedule = scheduleObj;
-    state.warmStartLabel = label || 'جدول مبدئي';
+    state.warmStartLabel = label || tr('جدول مبدئي', 'Warm-start schedule');
     var count = scheduleObj ? Object.keys(scheduleObj).length : 0;
     if ($('warmStartBadge')) {
-      $('warmStartBadge').textContent = '✓ جاهز للتحسين فوق: ' + state.warmStartLabel + ' (' + count + ' مادة)';
+      $('warmStartBadge').textContent = tr('✓ جاهز للتحسين فوق: ', '✓ Ready to optimize from: ') + state.warmStartLabel + ' (' + count + ' ' + tr('مادة', 'courses') + ')';
     }
     if ($('warmStartStatus')) {
       $('warmStartStatus').classList.toggle('hidden', !scheduleObj);
@@ -2142,16 +2218,16 @@
       return '<tr><td style="text-align:center;font-weight:bold;">' + escapeHtml(arDayName(d)) + '</td><td style="text-align:center;font-weight:bold;">' + escapeHtml(d) + '</td><td>' + cs + '</td>' + (showC ? '<td style="text-align:center;font-weight:bold;">' + tot + '</td>' : '') + '</tr>';
     }).join('');
     var win = window.open('', '_blank');
-    if (!win) { alert('يرجى السماح بالنوافذ المنبثقة لطباعة الجدول.'); return; }
+    if (!win) { alert(tr('يرجى السماح بالنوافذ المنبثقة لطباعة الجدول.', 'Please allow pop-ups to print the schedule.')); return; }
     win.document.write(
-      '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>' + escapeHtml(title) + '</title>' +
+      '<!doctype html><html lang="' + (isEn() ? 'en' : 'ar') + '" dir="' + (isEn() ? 'ltr' : 'rtl') + '"><head><meta charset="utf-8"><title>' + escapeHtml(title) + '</title>' +
       '<style>body{font-family:Tahoma,Arial,sans-serif;padding:24px;color:#111827}h1{text-align:center;margin:0 0 6px;color:#12263f}p.sub{text-align:center;color:#475569;margin:0 0 18px;font-size:13px}' +
       'table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #cbd5e1;padding:9px 10px;font-size:13px}th{background:#12263f;color:#fff}tr:nth-child(even){background:#f8fafc}' +
       '.foot{margin-top:20px;text-align:center;font-size:11px;color:#64748b}@media print{body{padding:0}}</style></head><body>' +
       '<h1>' + escapeHtml(title) + '</h1>' +
-      '<p class="sub">أيام الامتحانات: ' + ev.scheduled_days + ' · التعارضات: ' + ev.conflict_pair_count + ' · 3+ متتالي: ' + ev.students_with_3plus_consecutive_days + ' · طلاب متتالي: ' + ev.consecutive_student_count + ' · متوسط المذاكرة: ' + (ev.average_full_study_days_between_exams !== null ? ev.average_full_study_days_between_exams.toFixed(2) : '—') + ' يوم</p>' +
-      '<table><thead><tr><th>اليوم</th><th>التاريخ</th><th>المواد المجدولة بالتوازي</th>' + (showC ? '<th>إجمالي الطلاب</th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table>' +
-      '<div class="foot">تم الإنشاء بواسطة المُجدول (Smart Scheduler) — إعداد وتطوير: م. عبدالهادي إبراهيم محروس</div>' +
+      '<p class="sub">' + tr('أيام الامتحانات: ', 'Exam Days: ') + ev.scheduled_days + ' · ' + tr('التعارضات: ', 'Conflicts: ') + ev.conflict_pair_count + ' · ' + tr('3+ متتالي: ', '3+ Consec: ') + ev.students_with_3plus_consecutive_days + ' · ' + tr('طلاب متتالي: ', 'Consec Students: ') + ev.consecutive_student_count + ' · ' + tr('متوسط المذاكرة: ', 'Avg Study Days: ') + (ev.average_full_study_days_between_exams !== null ? ev.average_full_study_days_between_exams.toFixed(2) : '—') + ' ' + tr('يوم', 'd') + '</p>' +
+      '<table><thead><tr><th>' + tr('اليوم', 'Day') + '</th><th>' + tr('التاريخ', 'Date') + '</th><th>' + tr('المواد المجدولة بالتوازي', 'Scheduled Courses') + '</th>' + (showC ? '<th>' + tr('إجمالي الطلاب', 'Total Students') + '</th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<div class="foot">' + tr('تم الإنشاء بواسطة المُجدول (Smart Scheduler) — إعداد وتطوير: م. عبدالهادي إبراهيم محروس', 'Generated by Smart Scheduler — Developed by: Eng. Abdelhady Ibrahim Mahrous') + '</div>' +
       '<script>window.onload=function(){window.print();};</script></body></html>'
     );
     win.document.close();
@@ -2189,14 +2265,14 @@
   if ($('loadAutosaveWarmBtn')) {
     $('loadAutosaveWarmBtn').onclick = function () {
       if (lastAutosaveData && lastAutosaveData.schedule) {
-        setWarmStart(lastAutosaveData.schedule, 'الحفظ التلقائي (ضرر: ' + lastAutosaveData.objective_value + ')');
+        setWarmStart(lastAutosaveData.schedule, tr('الحفظ التلقائي (ضرر: ', 'Auto-save (penalty: ') + lastAutosaveData.objective_value + ')');
       }
     };
   }
   if ($('exportAutosaveXlsxBtn')) {
     $('exportAutosaveXlsxBtn').onclick = function () {
       if (lastAutosaveData && lastAutosaveData.schedule) {
-        exportScheduleXlsx(lastAutosaveData.schedule, 'آخر جدول محفوظ تلقائيًا (ضرر: ' + lastAutosaveData.objective_value + ')');
+        exportScheduleXlsx(lastAutosaveData.schedule, tr('آخر جدول محفوظ تلقائيًا (ضرر: ', 'Last Auto-Saved Schedule (penalty: ') + lastAutosaveData.objective_value + ')');
       }
     };
   }
@@ -2333,7 +2409,13 @@
     lbl_clique: 'Enable Exact Theoretical Bound (optional — slower search)',
     hint_clique: 'Raises mathematical lower bound on small schedules, but slows down improvement on large schedules. Recommended OFF.',
     btn_run_gen: '▶ Start Schedule Search',
-    btn_stop_gen: '⏹ Stop & Deliver Best Schedule'
+    btn_stop_gen: '⏹ Stop & Deliver Best Schedule',
+    prefs_title: '💾 Platform Settings & Defaults (JSON)',
+    prefs_desc: 'Save your current generation, calendar, and UI settings as browser defaults, or export them as a JSON file to transfer to another device (contains no student or course data).',
+    btn_save_prefs: '💾 Save Current as Default',
+    btn_export_prefs: '📤 Export (JSON)',
+    btn_import_prefs: '📥 Import (JSON)',
+    btn_reset_prefs: '🔄 Reset to Factory Defaults'
   };
   var I18N_AR = {};
   document.querySelectorAll('[data-i18n]').forEach(function (el) {
@@ -2353,23 +2435,37 @@
       }
     });
     if ($('hdrTitle')) $('hdrTitle').textContent = currentLang === 'en' ? 'Smart Scheduler' : 'المُجدول';
-    document.title = currentLang === 'en' ? 'Smart Scheduler · 2.2.4' : 'المُجدول | Smart Scheduler · 2.2.4';
+    document.title = currentLang === 'en' ? 'Smart Scheduler · 2.3.1' : 'المُجدول | Smart Scheduler · 2.3.1';
     if ($('langToggleBtn')) $('langToggleBtn').textContent = currentLang === 'en' ? '🌐 عربي' : '🌐 EN';
     if ($('hdrSubtitle')) $('hdrSubtitle').textContent = currentLang === 'en' ? 'Smart University Exam Timetabling & Evaluation Platform' : 'منصة ذكية لتحليل وتقييم وإنشاء جداول الامتحانات الجامعية';
     if ($('hdrCredit')) $('hdrCredit').textContent = currentLang === 'en' ? 'Developed by: Eng. Abdelhady Ibrahim Mahrous' : 'إعداد وتطوير: م. عبدالهادي إبراهيم محروس';
-    if ($('footerCredit')) $('footerCredit').innerHTML = currentLang === 'en' ? 'Developed by: <b>Eng. Abdelhady Ibrahim Mahrous</b> · Smart Scheduler (v2.2.4)' : 'إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 2.2.4)';
+    if ($('footerCredit')) $('footerCredit').innerHTML = currentLang === 'en' ? 'Developed by: <b>Eng. Abdelhady Ibrahim Mahrous</b> · Smart Scheduler (v2.3.1)' : 'إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 2.3.1)';
     if ($('startTutorialBtn')) $('startTutorialBtn').textContent = currentLang === 'en' ? '❓ Tutorial' : '❓ دليل الاستخدام';
-    if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 2.2.4', 'Browser Engine · 2.2.4');
+    if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 2.3.1', 'Browser Engine · 2.3.1');
     if ($('scheduleLabel')) $('scheduleLabel').placeholder = tr('مثال: الجدول المقترح أ', 'e.g., Proposed Schedule A');
     if ($('ovReason')) $('ovReason').placeholder = tr('اختياري — مثال: طلب رئيس القسم', 'Optional — e.g., Department request');
     if ($('maxStudentsPerDay')) $('maxStudentsPerDay').placeholder = tr('بدون حد — مثال: 220', 'No limit — e.g., 220');
+    if ($('solverSeed')) $('solverSeed').placeholder = tr('عشوائي تلقائي', 'Auto random');
+    if ($('modeToggleBtn')) $('modeToggleBtn').title = tr('التبديل بين الوضع المبسّط والوضع المتقدم', 'Toggle Simple / Advanced Mode');
+    if ($('appPrefsBtn')) { $('appPrefsBtn').textContent = tr('💾 الإعدادات', '💾 Settings'); $('appPrefsBtn').title = tr('حفظ وتصدير واستيراد الإعدادات الافتراضية (JSON)', 'Save, export, or import default settings (JSON)'); }
+    if ($('themeToggleBtn')) $('themeToggleBtn').title = tr('تبديل الوضع الليلي / الفاتح', 'Toggle Dark / Light Mode');
+    if ($('dhikrToggleBtn')) $('dhikrToggleBtn').title = tr('إعدادات التذكير بالأذكار', 'Dhikr Reminder Settings');
+    if ($('dhikrSoundBtn')) $('dhikrSoundBtn').title = tr('تفعيل أو كتم صوت التنبيه', 'Toggle Reminder Sound');
     if ($('closeStudentModal')) $('closeStudentModal').textContent = tr('إغلاق ×', 'Close ×');
+    if ($('closeAppPrefsModal')) $('closeAppPrefsModal').textContent = tr('إغلاق ×', 'Close ×');
     if ($('clearWarmStartBtn')) $('clearWarmStartBtn').textContent = tr('× إلغاء', '× Clear');
     applyUiMode(isAdvancedMode);
     applyTheme(document.body.classList.contains('dark'));
     syncDhikrUI();
     renderHolidayList();
-    if (state.courses && state.courses.length) renderCourses();
+    checkAutosave();
+    if (state.warmStartSchedule) setWarmStart(state.warmStartSchedule, state.warmStartLabel);
+    if (state.courses && state.courses.length) {
+      renderCourses();
+      renderOverridesList();
+      renderTitaniumList();
+    }
+    if (state.conflicts && (state.conflicts.length || state.lastConflictSummary)) renderConflictReport(state.conflicts);
     if (state.comparedSchedules && state.comparedSchedules.length) { renderComparisonTable(); if (state.activeCompareIdx >= 0) renderEvaluationDetail(state.comparedSchedules[state.activeCompareIdx]); }
     if (state.generatedResult) renderGeneratedSolutions();
   }
@@ -2386,6 +2482,149 @@
     $('langToggleBtn').onclick = function () {
       applyLanguage(currentLang === 'ar' ? 'en' : 'ar');
       try { localStorage.setItem(LANG_KEY, currentLang); } catch (_) {}
+    };
+  }
+
+
+  // App Preferences & Defaults (localStorage + JSON Export/Import — no student/course data)
+  var APP_PREFS_KEY = 'smart_scheduler_app_prefs_v1';
+  var FACTORY_APP_PREFS = {
+    timeLimit: 60,
+    unlimitedTime: false,
+    autoStopPlateau: false,
+    plateauSeconds: 35,
+    maxSolutions: 1,
+    consec3Mode: 'hard',
+    maxStudentsPerDay: '',
+    fairnessMulti: true,
+    extraSpanDays: 3,
+    parallelWorkers: 2,
+    calMode: 'auto',
+    blockedWeekdays: [4],
+    theme: 'light',
+    lang: 'ar',
+    uiMode: 'simple'
+  };
+
+  function collectAppPrefs() {
+    return {
+      version: '2.3.1',
+      timeLimit: Number($('timeLimit') ? $('timeLimit').value : 60) || 60,
+      unlimitedTime: !!($('unlimitedTime') && $('unlimitedTime').checked),
+      autoStopPlateau: !!($('autoStopPlateau') && $('autoStopPlateau').checked),
+      plateauSeconds: Number($('plateauSeconds') ? $('plateauSeconds').value : 35) || 35,
+      maxSolutions: Number($('maxSolutions') ? $('maxSolutions').value : 1) || 1,
+      consec3Mode: $('consec3Mode') ? $('consec3Mode').value : 'hard',
+      maxStudentsPerDay: ($('maxStudentsPerDay') && $('maxStudentsPerDay').value.trim()) ? Number($('maxStudentsPerDay').value) : '',
+      fairnessMulti: $('fairnessMulti') ? $('fairnessMulti').checked : true,
+      extraSpanDays: Number($('extraSpanDays') ? $('extraSpanDays').value : 3),
+      parallelWorkers: Number($('parallelWorkers') ? $('parallelWorkers').value : 2) || 2,
+      calMode: getCalendarMode(),
+      blockedWeekdays: getBlockedWeekdays(),
+      theme: document.body.classList.contains('dark') ? 'dark' : 'light',
+      lang: currentLang,
+      uiMode: isAdvancedMode ? 'advanced' : 'simple'
+    };
+  }
+
+  function applyAppPrefs(p) {
+    if (!p || typeof p !== 'object') return;
+    if (p.timeLimit !== undefined && $('timeLimit')) $('timeLimit').value = String(Math.max(5, Math.min(3600, Number(p.timeLimit) || 60)));
+    if (p.unlimitedTime !== undefined && $('unlimitedTime')) $('unlimitedTime').checked = !!p.unlimitedTime;
+    if (p.autoStopPlateau !== undefined && $('autoStopPlateau')) $('autoStopPlateau').checked = !!p.autoStopPlateau;
+    if (p.plateauSeconds !== undefined && $('plateauSeconds')) $('plateauSeconds').value = String(Math.max(5, Math.min(1800, Number(p.plateauSeconds) || 35)));
+    if (p.maxSolutions !== undefined && $('maxSolutions')) $('maxSolutions').value = String(Math.max(1, Math.min(5, Number(p.maxSolutions) || 1)));
+    if (p.consec3Mode && $('consec3Mode') && ['hard', 'soft', 'off'].indexOf(p.consec3Mode) >= 0) $('consec3Mode').value = p.consec3Mode;
+    if (p.maxStudentsPerDay !== undefined && $('maxStudentsPerDay')) $('maxStudentsPerDay').value = (p.maxStudentsPerDay === '' || p.maxStudentsPerDay === null) ? '' : String(p.maxStudentsPerDay);
+    if (p.fairnessMulti !== undefined && $('fairnessMulti')) $('fairnessMulti').checked = !!p.fairnessMulti;
+    if (p.extraSpanDays !== undefined && $('extraSpanDays')) $('extraSpanDays').value = String(Math.max(0, Math.min(15, Number(p.extraSpanDays))));
+    if (p.parallelWorkers !== undefined && $('parallelWorkers')) $('parallelWorkers').value = String(Math.max(1, Math.min(4, Number(p.parallelWorkers) || 2)));
+    if (p.calMode === 'auto' || p.calMode === 'fixed') {
+      var rad = document.querySelector('input[name="calMode"][value="' + p.calMode + '"]');
+      if (rad) rad.checked = true;
+      syncCalendarModeUI();
+    }
+    if (Array.isArray(p.blockedWeekdays)) {
+      var bSet = new Set(p.blockedWeekdays.map(Number));
+      document.querySelectorAll('#weekdayChoices input[type="checkbox"]').forEach(function (cb) {
+        cb.checked = bSet.has(Number(cb.value));
+      });
+    }
+    if (p.theme === 'dark' || p.theme === 'light') {
+      applyTheme(p.theme === 'dark');
+      try { localStorage.setItem(THEME_KEY, p.theme); } catch (_) {}
+    }
+    if (p.uiMode === 'advanced' || p.uiMode === 'simple') {
+      applyUiMode(p.uiMode === 'advanced');
+      try { localStorage.setItem(MODE_KEY, p.uiMode); } catch (_) {}
+    }
+    if (p.lang === 'ar' || p.lang === 'en') {
+      applyLanguage(p.lang);
+      try { localStorage.setItem(LANG_KEY, p.lang); } catch (_) {}
+    }
+    syncUnlimitedTimeUI();
+  }
+
+  // Restore saved browser defaults on startup
+  try {
+    var savedAppPrefs = JSON.parse(localStorage.getItem(APP_PREFS_KEY) || 'null');
+    if (savedAppPrefs && typeof savedAppPrefs === 'object') applyAppPrefs(savedAppPrefs);
+  } catch (_) {}
+
+  if ($('appPrefsBtn') && $('appPrefsModal')) {
+    $('appPrefsBtn').onclick = function () {
+      if ($('appPrefsMsg')) $('appPrefsMsg').textContent = '';
+      $('appPrefsModal').classList.remove('hidden');
+    };
+  }
+  if ($('closeAppPrefsModal') && $('appPrefsModal')) {
+    $('closeAppPrefsModal').onclick = function () { $('appPrefsModal').classList.add('hidden'); };
+    $('appPrefsModal').onclick = function (e) { if (e.target === $('appPrefsModal')) $('appPrefsModal').classList.add('hidden'); };
+  }
+  if ($('savePrefsDefaultBtn')) {
+    $('savePrefsDefaultBtn').onclick = function () {
+      try {
+        localStorage.setItem(APP_PREFS_KEY, JSON.stringify(collectAppPrefs()));
+        if ($('appPrefsMsg')) $('appPrefsMsg').innerHTML = '<span class="success">' + tr('✓ تم حفظ الإعدادات الحالية كافتراضي في المتصفح.', '✓ Current settings saved as browser defaults.') + '</span>';
+      } catch (e) {
+        if ($('appPrefsMsg')) $('appPrefsMsg').innerHTML = '<span class="danger">' + escapeHtml(e.message || String(e)) + '</span>';
+      }
+    };
+  }
+  if ($('exportPrefsJsonBtn')) {
+    $('exportPrefsJsonBtn').onclick = function () {
+      var prefs = collectAppPrefs();
+      var blob = new Blob([JSON.stringify(prefs, null, 2)], { type: 'application/json;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'almojadwel-settings.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      if ($('appPrefsMsg')) $('appPrefsMsg').innerHTML = '<span class="success">' + tr('✓ تم تصدير ملف الإعدادات (almojadwel-settings.json).', '✓ Settings exported (almojadwel-settings.json).') + '</span>';
+    };
+  }
+  if ($('importPrefsJsonBtn') && $('prefsFileInput')) {
+    $('importPrefsJsonBtn').onclick = function () { $('prefsFileInput').click(); };
+    $('prefsFileInput').onchange = async function (ev) {
+      try {
+        var file = ev.target.files[0];
+        if (!file) return;
+        var parsed = JSON.parse(await file.text());
+        applyAppPrefs(parsed);
+        localStorage.setItem(APP_PREFS_KEY, JSON.stringify(collectAppPrefs()));
+        if ($('appPrefsMsg')) $('appPrefsMsg').innerHTML = '<span class="success">' + tr('✓ تم استيراد الإعدادات وتطبيقها وحفظها كافتراضي.', '✓ Settings imported, applied, and saved as default.') + '</span>';
+      } catch (e) {
+        if ($('appPrefsMsg')) $('appPrefsMsg').innerHTML = '<span class="danger">' + tr('تعذر قراءة ملف الإعدادات: ', 'Failed to read settings file: ') + escapeHtml(e.message || String(e)) + '</span>';
+      }
+      ev.target.value = '';
+    };
+  }
+  if ($('resetPrefsDefaultBtn')) {
+    $('resetPrefsDefaultBtn').onclick = function () {
+      try { localStorage.removeItem(APP_PREFS_KEY); } catch (_) {}
+      applyAppPrefs(FACTORY_APP_PREFS);
+      if ($('appPrefsMsg')) $('appPrefsMsg').innerHTML = '<span class="success">' + tr('✓ تمت استعادة إعدادات المصنع الافتراضية.', '✓ Factory defaults restored.') + '</span>';
     };
   }
 

@@ -1,4 +1,4 @@
-// Smart Scheduler 2.2.4 — Ablation Benchmark Runner (Node.js)
+// Smart Scheduler 2.3.0 — Ablation Benchmark Runner (Node.js)
 // Compares: 2.2.2 Baseline (MRV Greedy, no Elite) vs Regret-2 only vs Elite Pool only vs Both (2.2.4)
 // Usage: node benchmarks/ablation_bench.js [--seconds 15] [--seeds 101,202,303,404,505] [--case M1_medium_realistic]
 'use strict';
@@ -34,7 +34,7 @@ function main() {
     { name: '2.2.4_both (Regret2+MRV + Elite)', repairMode: 'both', enableElitePool: true }
   ];
 
-  console.log('=== Smart Scheduler 2.2.4 Ablation Benchmark ===');
+  console.log('=== Smart Scheduler 2.3.0 Ablation Benchmark ===');
   console.log('Case:', bench.name, '| Time/seed:', args.seconds + 's | Seeds:', args.seeds.join(', '));
 
   for (const cfg of configs) {
@@ -57,8 +57,7 @@ function main() {
         epDiv.push(rr.elitePoolDiversityPct || 0);
       }
     }
-    console.log('
-Config:', cfg.name);
+    console.log('\nConfig:', cfg.name);
     console.log('  Best / Median / Worst Obj:', Math.min(...objs), '/', median(objs), '/', Math.max(...objs));
     console.log('  Hard C3 Violations (per seed):', h3s.join(', '));
     console.log('  Avg Moves:', Math.round(moves.reduce((a, b) => a + b, 0) / moves.length), '| Avg Imps:', Math.round(imps.reduce((a, b) => a + b, 0) / imps.length));

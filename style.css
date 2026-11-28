@@ -256,3 +256,11 @@ body.dark .metric-q::after{background:#020617;color:#e2e8f0;border:1px solid #33
 .metric-guide li{margin:4px 0}
 body.dark .metric-guide{background:#0f172a;border-color:#334155;color:#cbd5e1}
 body.dark .metric-guide summary{color:#38bdf8}
+
+/* Version 2.3.0: Span Exploration Bar & Plateau Wrapper */
+.span-try-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 14px;padding:10px 14px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px}
+body.dark .span-try-bar{background:#0c4a6e33;border-color:#0369a1}
+body.dark #plateauStopWrap{background:#0f172a!important;border-color:#334155!important}
+
+.plateau-wrap{display:flex;align-items:center;margin:0 0 12px 0;padding:10px 14px;background:#f8fafc;border:1px solid #dce5ec;border-radius:10px;flex-wrap:wrap;gap:8px}
+body.dark .plateau-wrap{background:#0f172a;border-color:#334155}

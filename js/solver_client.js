@@ -5,6 +5,13 @@
   var activeWorkerUrl = null;
   var AUTOSAVE_STORAGE_KEY = 'smart_scheduler_autosave_v2';
 
+  function isEnUI() {
+    return typeof document !== 'undefined' && document.documentElement && document.documentElement.lang === 'en';
+  }
+  function trSc(ar, en) {
+    return isEnUI() ? en : ar;
+  }
+
   function cleanupWorkers() {
     for (var i = 0; i < activeWorkers.length; i++) {
       try { activeWorkers[i].worker.terminate(); } catch (_) {}
@@ -130,7 +137,7 @@
 
     var availDates;
     if (mode === 'fixed') {
-      if (!endDate) throw new Error('يجب تحديد تاريخ النهاية في وضع الفترة الثابتة');
+      if (!endDate) throw new Error(trSc('يجب تحديد تاريخ النهاية في وضع الفترة الثابتة', 'End date is required in Fixed Date Range mode.'));
       availDates = Core.eligibleDates(startDate, endDate, blockedWeekdays, allHolidays);
     } else {
       availDates = Core.eligibleDatesHorizon(startDate, maxHorizon, blockedWeekdays, allHolidays).dates;
@@ -150,7 +157,7 @@
           proven_optimal: true,
           mode: mode,
           seed_used: baseSeed,
-          message: 'لا توجد مواد تتطلب امتحانًا تحريريًا؛ لا حاجة لجدولة أيام امتحانات.',
+          message: trSc('لا توجد مواد تتطلب امتحانًا تحريريًا؛ لا حاجة لجدولة أيام امتحانات.', 'No courses require a written exam; no exam days need to be scheduled.'),
           eligible_date_count: availDates.length,
           eligible_dates: availDates,
           difficulty_targets_applied: targets,
@@ -170,7 +177,7 @@
           proven_optimal: false,
           mode: mode,
           seed_used: baseSeed,
-          message: 'لا توجد أيام امتحانات متاحة ضمن إعدادات التقويم الحالية (استحالة مثبتة).',
+          message: trSc('لا توجد أيام امتحانات متاحة ضمن إعدادات التقويم الحالية (استحالة مثبتة).', 'No eligible exam days available under current calendar settings (proven infeasible).'),
           eligible_date_count: 0,
           eligible_dates: [],
           difficulty_targets_applied: targets,
@@ -226,7 +233,7 @@
               proven_optimal: false,
               mode: mode,
               seed_used: baseSeed,
-              message: 'المادة/المجموعة (' + groups[gCheck].join(' + ') + ') بها ' + groupStudentCount[gCheck] + ' طالبًا، وهو أكبر من الحد الأقصى المحدد لليوم الواحد (' + maxCap + ' طالبًا) — استحالة مثبتة.',
+              message: trSc('المادة/المجموعة (' + groups[gCheck].join(' + ') + ') بها ' + groupStudentCount[gCheck] + ' طالبًا، وهو أكبر من الحد الأقصى المحدد لليوم الواحد (' + maxCap + ' طالبًا) — استحالة مثبتة.', 'Course/Group (' + groups[gCheck].join(' + ') + ') has ' + groupStudentCount[gCheck] + ' students, exceeding the daily capacity limit (' + maxCap + ') — proven infeasible.'),
               eligible_date_count: availDates.length,
               eligible_dates: availDates,
               difficulty_targets_applied: targets,
@@ -283,7 +290,7 @@
           mode: mode,
           seed_used: baseSeed,
           proven_clique_size: cliqueSize,
-          message: 'توجد مجموعة متشابكة من ' + cliqueSize + ' مواد متعارضة كلها مع بعضها (Clique)، بينما عدد أيام الامتحانات المتاحة هو ' + availDates.length + ' فقط — استحالة مثبتة رياضيًا.',
+          message: trSc('توجد مجموعة متشابكة من ' + cliqueSize + ' مواد متعارضة كلها مع بعضها (Clique)، بينما عدد أيام الامتحانات المتاحة هو ' + availDates.length + ' فقط — استحالة مثبتة رياضيًا.', 'Found a mutually conflicting clique of ' + cliqueSize + ' courses while only ' + availDates.length + ' eligible days are available — mathematically infeasible.'),
           eligible_date_count: availDates.length,
           eligible_dates: availDates,
           difficulty_targets_applied: targets,
@@ -433,6 +440,7 @@
         spanStatus: spanStatus,
         cliqueSize: cliqueSize,
         minSpanFound: minSpanFound,
+        extraSpanDays: extraSpanDays,
         activeNumDays: activeNumDays,
         activeDates: activeDates,
         groups: groups,
@@ -504,10 +512,13 @@
       var basePayload = prep.workerPayload;
       var reqSolutions = meta.maxSolutions; // 1..5
       var numWorkers = reqSolutions;
-      // Optional parallel cap from params (default: run up to reqSolutions, capped at 4 concurrent if hardware is modest)
+      // Adaptive parallel worker cap respecting navigator.hardwareConcurrency
+      var hwCap = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency)
+        ? Math.max(1, Math.min(4, Math.floor(navigator.hardwareConcurrency / 2) || 1))
+        : 2;
       var maxConcurrent = params.parallel_workers
         ? Math.max(1, Math.min(4, Math.floor(Number(params.parallel_workers))))
-        : Math.min(numWorkers, 4);
+        : Math.min(numWorkers, hwCap);
 
       function saveBrowserAutosave(assignArr, objVal) {
         try {
@@ -532,6 +543,8 @@
       var nextToLaunch = 0;
       var completedCount = 0;
       var finalized = false;
+      var globalSharedBestObj = Infinity;
+      var globalSharedBestH3 = Infinity;
 
       function aggregateProgress() {
         if (!onProgress || finalized) return;
@@ -631,7 +644,7 @@
             seed_used: meta.baseSeed,
             requested_solutions: reqSolutions,
             returned_solutions: 0,
-            message: 'لم يتمكن المحرك من العثور على جدول ابتدائي صالح خلال المحاولات/المهلة المتاحة (الحالة: UNKNOWN — لم تثبت الاستحالة رياضيًا).',
+            message: trSc('لم يتمكن المحرك من العثور على جدول ابتدائي صالح خلال المحاولات/المهلة المتاحة (الحالة: UNKNOWN — لم تثبت الاستحالة رياضيًا).', 'Engine could not find a feasible initial schedule within the attempts/time limit (Status: UNKNOWN — infeasibility not proven).'),
             eligible_date_count: meta.activeNumDays,
             eligible_dates: meta.activeDates,
             difficulty_targets_applied: meta.targets,
@@ -693,7 +706,7 @@
         var warmNote = '';
         if (meta.warmMatched > 0) {
           if (wsRes && wsRes.warmStartAccepted) {
-            warmNote = ' (تم التحسين فعليًا فوق الجدول المبدئي — البداية كانت: ضرر ' + wsRes.warmStartInitialObj + '، ومخالفات 3-متتالي: ' + wsRes.warmStartInitialH3 + ').';
+            warmNote = trSc(' (تم التحسين فعليًا فوق الجدول المبدئي — البداية كانت: ضرر ' + wsRes.warmStartInitialObj + '، ومخالفات 3-متتالي: ' + wsRes.warmStartInitialH3 + ').', ' (Optimized from warm-start — initial penalty: ' + wsRes.warmStartInitialObj + ', 3-consec violations: ' + wsRes.warmStartInitialH3 + ').');
             if (meta.c3Mode === 'hard' && wsRes.warmStartInitialH3 > 0 && topSol.hard_c3_violations === 0) {
               meta.warmWarnings.push('الجدول المبدئي المرفوع كان يحتوي على ' + wsRes.warmStartInitialH3 + ' مخالفة لـ 3 أيام متتالية (ضرر ' + wsRes.warmStartInitialObj + ')؛ لذلك استبدله المحرك بأفضل جدول يحقق 0 مخالفات في وضع Hard (ضرر ' + topSol.objective_value + ').');
             }
@@ -702,19 +715,19 @@
           }
         }
         var altNote = reqSolutions > 1
-          ? (' تم العثور على ' + selected.length + ' من أصل ' + reqSolutions + ' بدائل مميزة' + (duplicatesSkipped ? ' (استُبعدت ' + duplicatesSkipped + ' نتائج متطابقة/شديدة التشابه)' : '') + '.')
+          ? trSc(' تم العثور على ' + selected.length + ' من أصل ' + reqSolutions + ' بدائل مميزة' + (duplicatesSkipped ? ' (استُبعدت ' + duplicatesSkipped + ' نتائج متطابقة/شديدة التشابه)' : '') + '.', ' Found ' + selected.length + ' of ' + reqSolutions + ' distinct alternatives' + (duplicatesSkipped ? ' (' + duplicatesSkipped + ' near-duplicates skipped)' : '') + '.')
           : '';
         var baseMsg;
         if (topStatus === 'OPTIMAL_OBJECTIVE') {
-          baseMsg = 'تم الوصول إلى صفر نقاط ضرر (OPTIMAL_OBJECTIVE) مع تحقيق جميع القيود الصارمة.';
+          baseMsg = trSc('تم الوصول إلى صفر نقاط ضرر (OPTIMAL_OBJECTIVE) مع تحقيق جميع القيود الصارمة.', 'Reached zero penalty (OPTIMAL_OBJECTIVE) with all hard constraints satisfied.');
         } else if (topStatus === 'FEASIBLE_WITH_HARD_VIOLATION') {
-          baseMsg = '⚠️ تحذير: لم يُعثر على جدول يحقق المنع الصارم (0 طلاب بـ 3 أيام متتالية) خلال المهلة؛ يُعرض أفضل جدول محاولة (' + topSol.evaluation.students_with_3plus_consecutive_days + ' طالب بـ 3 أيام متتالية، نقاط الضرر: ' + topSol.objective_value + ') ولا يُصنّف كمستوفٍ لوضع Hard.';
+          baseMsg = trSc('⚠️ تحذير: لم يُعثر على جدول يحقق المنع الصارم (0 طلاب بـ 3 أيام متتالية) خلال المهلة؛ يُعرض أفضل جدول محاولة (' + topSol.evaluation.students_with_3plus_consecutive_days + ' طالب بـ 3 أيام متتالية، نقاط الضرر: ' + topSol.objective_value + ') ولا يُصنّف كمستوفٍ لوضع Hard.', '⚠️ Warning: No schedule achieved strict 0 students with 3+ consecutive days within the limit; showing best-effort attempt (' + topSol.evaluation.students_with_3plus_consecutive_days + ' student(s) with 3+ consec days, penalty: ' + topSol.objective_value + ').');
         } else if (anyAutoPlateau) {
-          baseMsg = 'تم الإيقاف التلقائي عند التشبّع وتسليم أفضل جدول صالح (نقاط الضرر: ' + topSol.objective_value + ' · بعد ' + totalMovesAll.toLocaleString() + ' محاولة).';
+          baseMsg = trSc('تم الإيقاف التلقائي عند التشبّع وتسليم أفضل جدول صالح (نقاط الضرر: ' + topSol.objective_value + ' · بعد ' + totalMovesAll.toLocaleString() + ' محاولة).', 'Auto-stopped on plateau and delivered best feasible schedule (Penalty: ' + topSol.objective_value + ' · after ' + totalMovesAll.toLocaleString() + ' moves).');
         } else if (anyStoppedByUser) {
-          baseMsg = 'تم إيقاف البحث يدويًا وتسليم أفضل جدول صالح (نقاط الضرر: ' + topSol.objective_value + ' · بعد ' + totalMovesAll.toLocaleString() + ' محاولة).';
+          baseMsg = trSc('تم إيقاف البحث يدويًا وتسليم أفضل جدول صالح (نقاط الضرر: ' + topSol.objective_value + ' · بعد ' + totalMovesAll.toLocaleString() + ' محاولة).', 'Search stopped manually; delivered best feasible schedule (Penalty: ' + topSol.objective_value + ' · after ' + totalMovesAll.toLocaleString() + ' moves).');
         } else {
-          baseMsg = 'تم العثور على جدول محسّن وصالح (نقاط الضرر: ' + topSol.objective_value + ' · بعد ' + totalMovesAll.toLocaleString() + ' محاولة).';
+          baseMsg = trSc('تم العثور على جدول محسّن وصالح (نقاط الضرر: ' + topSol.objective_value + ' · بعد ' + totalMovesAll.toLocaleString() + ' محاولة).', 'Found an optimized feasible schedule (Penalty: ' + topSol.objective_value + ' · after ' + totalMovesAll.toLocaleString() + ' moves).');
         }
 
         onComplete({
@@ -731,6 +744,8 @@
           warm_start_courses_matched: meta.warmMatched,
           max_students_per_day: meta.maxCap,
           mode: meta.mode,
+          min_span_found: meta.minSpanFound,
+          extra_span_days_applied: meta.extraSpanDays,
           consecutive_3_mode_applied: meta.c3Mode,
           fairness_multi_consec_applied: meta.fairness,
           difficulty_targets_applied: meta.targets,
@@ -775,6 +790,25 @@
                     st.lastBestObj = msg.progress.live_objective;
                     st.lastBestH3 = msg.progress.live_hard_c3;
                     saveBrowserAutosave(msg.progress.best_assign, msg.progress.live_objective);
+                    var bObj = msg.progress.live_objective;
+                    var bH3 = (msg.progress.live_hard_c3 !== null && msg.progress.live_hard_c3 !== undefined) ? msg.progress.live_hard_c3 : 0;
+                    var isGlobalImp = (bH3 < globalSharedBestH3) || (bH3 === globalSharedBestH3 && bObj < globalSharedBestObj);
+                    if (isGlobalImp && numWorkers > 1) {
+                      globalSharedBestH3 = bH3;
+                      globalSharedBestObj = bObj;
+                      for (var ai = 0; ai < activeWorkers.length; ai++) {
+                        if (activeWorkers[ai] !== st && !activeWorkers[ai].done) {
+                          try {
+                            activeWorkers[ai].worker.postMessage({
+                              type: 'inject_elite',
+                              assign: msg.progress.best_assign,
+                              obj: bObj,
+                              h3: bH3
+                            });
+                          } catch (_) {}
+                        }
+                      }
+                    }
                   }
                 }
                 aggregateProgress();
@@ -826,8 +860,10 @@
             };
 
             // Only pass warmStartAssign to slot 0 so alternatives genuinely diversify!
+            // Slot 0 always uses proven 'standard' construction; slot 1 (when numWorkers >= 2) explores 'student_aware'.
             var wPayload = Object.assign({}, basePayload, {
               seed: wSeed,
+              seedMode: (slotIdx === 1 && numWorkers >= 2) ? 'student_aware' : 'standard',
               warmStartAssign: slotIdx === 0 ? basePayload.warmStartAssign : null
             });
             w.postMessage({ type: 'start', payload: wPayload });

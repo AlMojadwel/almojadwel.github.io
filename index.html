@@ -2,32 +2,33 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>المُجدول | Smart Scheduler · 2.2.4</title><link rel="stylesheet" href="./style.css?v=2.2.4">
+<title>المُجدول | Smart Scheduler · 2.3.1</title><link rel="stylesheet" href="./style.css?v=2.3.1">
 </head>
 <body>
 <header>
   <div>
     <small id="hdrKicker">EXAM TIMETABLING PLATFORM</small>
-    <h1><span id="hdrTitle">المُجدول</span> <span class="ver-pill">2.2.4</span></h1>
+    <h1><span id="hdrTitle">المُجدول</span> <span class="ver-pill">2.3.1</span></h1>
     <p><span id="hdrSubtitle">منصة ذكية لتحليل وتقييم وإنشاء جداول الامتحانات الجامعية</span> · <span class="dev-credit-top" id="hdrCredit">إعداد وتطوير: م. عبدالهادي إبراهيم محروس</span></p>
   </div>
   <div class="header-actions">
     <button type="button" id="langToggleBtn" class="btn-tut" title="تغيير اللغة / Switch Language">🌐 EN</button>
     <button type="button" id="modeToggleBtn" class="btn-tut" title="التبديل بين الوضع المبسّط والوضع المتقدم">⚙️ وضع متقدم</button>
+    <button type="button" id="appPrefsBtn" class="btn-tut" title="حفظ وتصدير واستيراد الإعدادات الافتراضية (JSON)">💾 الإعدادات</button>
     <button type="button" id="themeToggleBtn" class="btn-tut" title="تبديل الوضع الليلي / الفاتح">🌙 الوضع الليلي</button>
     <button type="button" id="dhikrToggleBtn" class="btn-tut" title="إعدادات التذكير بالأذكار">🕌 أذكار: مفعّل</button>
     <button type="button" id="dhikrSoundBtn" class="btn-tut" title="تفعيل أو كتم صوت التنبيه">🔕 الصوت: صامت</button>
     <button type="button" id="startTutorialBtn" class="btn-tut">❓ دليل الاستخدام</button>
-    <div class="status" id="status">يعمل في المتصفح · 2.2.4</div>
+    <div class="status" id="status">يعمل في المتصفح · 2.3.1</div>
   </div>
 </header>
 <main>
   <nav>
     <button class="active" data-tab="data" data-i18n="tab_data">بيانات الطلاب والمواد</button>
     <button data-tab="conflicts" data-i18n="tab_conflicts">التعارضات والقيود</button>
-    <button data-tab="evaluate" data-i18n="tab_evaluate">تقييم ومقارنة الجداول</button>
     <button data-tab="calendar" data-i18n="tab_calendar">إعداد التقويم</button>
     <button data-tab="generate" data-i18n="tab_generate">إنشاء جداول محسّنة</button>
+    <button data-tab="evaluate" data-i18n="tab_evaluate">تقييم ومقارنة الجداول</button>
   </nav>
 
   <section id="data" class="panel">
@@ -173,10 +174,10 @@
     <h2 data-i18n="gen_h2">إنشاء جداول محسّنة (محرك الجدولة الذكي)</h2>
     <p data-i18n="gen_p">يراعي المحرك القيود الصارمة، وسعة القاعات، وصعوبة المواد وعدد الطلاب المسجلين فيها، وتوزيع الامتحانات المتتالية بعدالة بين الطلاب.</p>
     <div class="grid">
-      <label><span data-i18n="lbl_max_sol">عدد الجداول البديلة المطلوبة (1 إلى 5)</span><input id="maxSolutions" type="number" min="1" max="5" value="1"><small class="field-hint" data-i18n="hint_max_sol">اختر 1 لتركيز كامل الوقت على أفضل جدول واحد، أو 2–5 لإنتاج بدائل مختلفة فعلًا ببذور مستقلة.</small></label>
       <label id="timeLimitWrap"><span data-i18n="lbl_time_limit">مهلة البحث بالثواني</span><input id="timeLimit" type="number" min="5" max="3600" value="60"><small class="field-hint" data-i18n="hint_time_limit">المدة التي يبحث فيها المحرك قبل التوقف تلقائيًا (تُعطّل عند تفعيل البحث المفتوح).</small></label>
-      <label class="adv-only"><span data-i18n="lbl_extra_span">أيام إضافية للراحة (في وضع النهاية التلقائية)</span><input id="extraSpanDays" type="number" min="0" max="10" value="3"><small class="field-hint" data-i18n="hint_extra_span">أيام تُضاف فوق أقصر فترة ممكنة لتفريد المواد وتقليل التتاليات (لا تُستخدم في الفترة الثابتة).</small></label>
-      <label><span data-i18n="lbl_consec3">التعامل مع 3 أيام امتحانات متتالية</span>
+      <label class="adv-only"><span data-i18n="lbl_max_sol">عدد الجداول البديلة المطلوبة (1 إلى 5)</span><input id="maxSolutions" type="number" min="1" max="5" value="1"><small class="field-hint" data-i18n="hint_max_sol">اختر 1 لتركيز كامل الوقت على أفضل جدول واحد، أو 2–5 لإنتاج بدائل مختلفة فعلًا ببذور مستقلة.</small></label>
+      <label class="adv-only"><span data-i18n="lbl_extra_span">أيام إضافية للراحة (في وضع النهاية التلقائية)</span><input id="extraSpanDays" type="number" min="0" max="15" value="3"><small class="field-hint" data-i18n="hint_extra_span">أيام تُضاف فوق أقصر فترة ممكنة لتفريد المواد وتقليل التتاليات (لا تُستخدم في الفترة الثابتة).</small></label>
+      <label class="adv-only"><span data-i18n="lbl_consec3">التعامل مع 3 أيام امتحانات متتالية</span>
         <select id="consec3Mode">
           <option value="hard" selected data-i18n="opt_c3_hard">منع صارم (0 طلاب)</option>
           <option value="soft" data-i18n="opt_c3_soft">عقوبة عالية قابلة للموازنة</option>
@@ -184,7 +185,7 @@
         </select>
         <small class="field-hint" data-i18n="hint_consec3">«منع صارم» يضمن 0 طلاب بـ 3 أيام متتالية. «عقوبة عالية» يسمح بها فقط إن كانت تريح باقي الدفعة بشدة.</small>
       </label>
-      <label><span data-i18n="lbl_max_cap">الحد الأقصى لعدد الطلاب في اليوم (اختياري)</span>
+      <label class="adv-only"><span data-i18n="lbl_max_cap">الحد الأقصى لعدد الطلاب في اليوم (اختياري)</span>
         <input id="maxStudentsPerDay" type="number" min="1" max="50000" placeholder="بدون حد — مثال: 220">
         <small class="field-hint" data-i18n="hint_max_cap">يمنع وضع مواد في نفس اليوم يتجاوز مجموع طلابها سعة القاعات المتاحة، حتى لو لم يوجد بينها تعارض. اتركه فارغًا لعدم التقييد.</small>
       </label>
@@ -229,17 +230,17 @@
     <label class="inline-check" style="margin-bottom:10px;display:flex!important;">
       <input type="checkbox" id="unlimitedTime"> <b data-i18n="lbl_unlimited">بحث مفتوح بدون حد أقصى للوقت (يبحث براحته حتى أضغط إيقاف أو يثبت الحل الأمثل)</b>
     </label>
+    <div id="plateauStopWrap" class="plateau-wrap hidden">
+      <label class="inline-check" style="display:inline-flex!important;">
+        <input type="checkbox" id="autoStopPlateau"> <b data-i18n="lbl_auto_stop">إيقاف تلقائي عند التشبّع إذا لم يتحسن لمدة</b>
+      </label>
+      <input id="plateauSeconds" type="number" min="5" max="1800" value="35" style="width:86px;min-height:34px;padding:4px 8px;">
+      <span data-i18n="lbl_plateau_sec">ثانية</span>
+    </div>
     <div class="adv-only" style="margin-bottom:10px;">
       <label class="inline-check" style="display:flex!important;">
         <input type="checkbox" id="fairnessMulti" checked> <b data-i18n="lbl_fairness">توزيع العبء بعدالة (تقليل تكرار الامتحانات المتتالية على نفس الطالب)</b>
       </label>
-      <div class="inline-check" style="display:flex!important;margin-top:8px;flex-wrap:wrap;gap:8px!important;">
-        <label class="inline-check" style="display:inline-flex!important;">
-          <input type="checkbox" id="autoStopPlateau"> <b data-i18n="lbl_auto_stop">إيقاف تلقائي عند التشبّع إذا لم يتحسن لمدة</b>
-        </label>
-        <input id="plateauSeconds" type="number" min="5" max="1800" value="35" style="width:86px;min-height:34px;padding:4px 8px;">
-        <span data-i18n="lbl_plateau_sec">ثانية</span>
-      </div>
     </div>
 
     <div class="btn-row">
@@ -250,6 +251,25 @@
     <div id="generateResult"></div>
   </section>
 </main>
+
+<!-- App Preferences & Defaults Modal (JSON Import/Export) -->
+<div id="appPrefsModal" class="modal-backdrop hidden">
+  <div class="modal-card" style="max-width:580px;">
+    <div class="flex-between" style="margin-bottom:12px;">
+      <h3 id="appPrefsTitle" style="margin:0;" data-i18n="prefs_title">💾 إعدادات المنصة والافتراضيات (JSON)</h3>
+      <button type="button" id="closeAppPrefsModal">إغلاق ×</button>
+    </div>
+    <p class="muted" style="margin-top:0;line-height:1.7;" data-i18n="prefs_desc">احفظ إعدادات التوليد والتقويم والواجهة الحالية كافتراضي في المتصفح، أو صدّرها كملف JSON لنقلها بسهولة إلى جهاز آخر أو مشاركتها مع زميل (لا يحتوي الملف على أي بيانات طلاب أو مواد).</p>
+    <div class="btn-row" style="margin:16px 0;">
+      <button type="button" id="savePrefsDefaultBtn" style="background:#126c64;color:#fff;" data-i18n="btn_save_prefs">💾 حفظ الحالية كافتراضي</button>
+      <button type="button" id="exportPrefsJsonBtn" style="background:#0369a1;color:#fff;" data-i18n="btn_export_prefs">📤 تصدير (JSON)</button>
+      <button type="button" id="importPrefsJsonBtn" data-i18n="btn_import_prefs">📥 استيراد (JSON)</button>
+      <input type="file" id="prefsFileInput" accept=".json" class="hidden">
+      <button type="button" id="resetPrefsDefaultBtn" style="background:#fdecec;color:#b42318;" data-i18n="btn_reset_prefs">🔄 استعادة الافتراضي</button>
+    </div>
+    <div id="appPrefsMsg" class="muted"></div>
+  </div>
+</div>
 
 <!-- Student Visual Schedule Modal -->
 <div id="studentModal" class="modal-backdrop hidden">
@@ -281,7 +301,7 @@
 
 <footer>
   <div class="footer-dhikr" id="footerDhikr" title="اضغط لتغيير الذكر">✨ اللهم صلِّ وسلم وبارك على نبينا محمد ﷺ</div>
-  <div class="footer-credit" id="footerCredit">إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 2.2.4)</div>
+  <div class="footer-credit" id="footerCredit">إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 2.3.1)</div>
 </footer>
 
 <!-- Gentle Floating Dhikr Toast -->
@@ -296,10 +316,10 @@
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="./js/core.js?v=2.2.4"></script>
-<script src="./js/importers.js?v=2.2.4"></script>
-<script src="./js/solver_worker_code.js?v=2.2.4"></script>
-<script src="./js/solver_client.js?v=2.2.4"></script>
-<script src="./js/app.js?v=2.2.4"></script>
+<script src="./js/core.js?v=2.3.1"></script>
+<script src="./js/importers.js?v=2.3.1"></script>
+<script src="./js/solver_worker_code.js?v=2.3.1"></script>
+<script src="./js/solver_client.js?v=2.3.1"></script>
+<script src="./js/app.js?v=2.3.1"></script>
 </body>
 </html>

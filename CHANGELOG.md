@@ -1,5 +1,31 @@
 # Changelog — Smart Scheduler (المُجدول)
 
+## [2.3.1] — 2026-11-28
+
+### Bug Fixes (English Localization & UI Visibility)
+- **Complete English (EN) UI Parity (`js/app.js`, `js/solver_client.js`):** Translated all remaining dynamic Arabic strings in the Conflicts summary cards & badges, Generate table badges (`students`), Random Seed placeholder, Autosave banner (now re-renders immediately on language toggle), Print view, Calendar tooltips, Student table, and solver status messages.
+- **Fixed Auto-Stop on Plateau Visibility (`index.html`, `style.css`):** Removed inline `display:flex!important` on `#plateauStopWrap` that overrode `.hidden`, ensuring the Auto-Stop on Plateau option stays strictly hidden unless **Unlimited Search** is checked.
+
+## [2.3.0] — 2026-11-28
+
+### Engine & Optimization Improvements
+- **Strict Monotonic Deadline Enforcement (`js/solver_worker_node.js`, `js/solver_worker_code.js`):**
+  - Added a unified monotonic `deadlineMs` + `isExpired()` check across `buildFeasibleSeed()`, `localPolish1Move()`, `greedyDaySwaps()`, `greedyDayOrderPolish()`, `repairWithStrategy()`, and periodically inside `stepChunk()` (every 256 moves).
+  - Removed post-deadline unbounded polishing in `finishSearch()` when `TIME_LIMIT` or `USER_STOP` is reached, guaranteeing immediate stopping while preserving the best known schedule.
+- **Path Relinking & Cooperative Multi-Worker Elite Sharing (`js/solver_worker_node.js`, `js/solver_client.js`):**
+  - Added `pathRelink()` between `globalBest` and diverse `Elite Pool` members to escape deep local optima.
+  - Added cooperative elite sharing (`inject_elite`) across parallel workers plus optional `student_aware` seed diversification on secondary worker slots while preserving the proven DSATUR construction heuristic as the primary default.
+  - Tuned initial SA operator probabilities toward top-performing moves (`single`, `daySwap`, `kempe`) and added `navigator.hardwareConcurrency`-aware default worker capping.
+- **Fixed `benchmarks/ablation_bench.js`:** Corrected syntax error on `console.log('\nConfig:', ...)`.
+
+### UI / UX Improvements
+- **Logical Tab Flow (`index.html`):** Moved **Evaluate & Compare** (`تقييم ومقارنة الجداول`) to the final tab (#5) after **Generate Schedules**.
+- **Cleaner Simple vs Advanced Controls (`index.html`, `js/app.js`):**
+  - Moved `maxSolutions`, `consec3Mode`, and `maxStudentsPerDay` into Advanced Mode (`adv-only`).
+  - Moved **Auto-Stop on Plateau** into Simple Mode, visible **only when Unlimited Search is enabled**, and **OFF by default**.
+- **One-Click Span Exploration (`js/app.js`, `style.css`):** Added **Try 1 Day Less / Try 1 Day More** buttons directly below Auto End Date results (auto-saving the current schedule to Compare before re-running).
+- **Platform Settings & Defaults JSON (`index.html`, `js/app.js`):** Added a dedicated **💾 Settings** modal to save current operational/UI defaults to `localStorage`, export/import `almojadwel-settings.json`, or reset to factory defaults (no student/course data included).
+
 ## [2.2.4] — 2026-11-28
 
 ### Bug Fixes (UI & Test Integrity)

@@ -1,8 +1,9 @@
-// Smart Scheduler 2.2.4 — High-Performance Web Worker & Node.js Optimization Engine
-// Exact Evaluation Parity + Dynamic dayScratch + Hybrid studentCost + Differential greedyDaySwaps
-// + Tabu with Aspiration + ALNS (4 Destroy Operators + MRV Full-Objective Repair) + Instrumentation
+// Smart Scheduler 2.3.0 — High-Performance Web Worker & Node.js Optimization Engine
+// Exact Evaluation Parity + Strict Monotonic Deadline + Dynamic dayScratch + Hybrid studentCost
+// + Differential greedyDaySwaps + Tabu with Aspiration + ALNS (Regret-2 & MRV) + Path Relinking + Cooperative Elite Sharing
 
 let stopRequested = false;
+let pendingEliteInjections = [];
 
 if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
   self.onmessage = function (ev) {
@@ -11,8 +12,16 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
       stopRequested = true;
       return;
     }
+    if (msg.type === 'inject_elite') {
+      if (msg.assign && Array.isArray(msg.assign)) {
+        pendingEliteInjections.push({ assign: msg.assign, obj: msg.obj, h3: msg.h3 });
+        if (pendingEliteInjections.length > 6) pendingEliteInjections.shift();
+      }
+      return;
+    }
     if (msg.type === 'start') {
       stopRequested = false;
+      pendingEliteInjections = [];
       try {
         runOptimization(msg.payload, function (out) {
           self.postMessage(out);
@@ -49,12 +58,17 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   const c3Mode = cfg.consecutive3Mode || 'hard';
   const unlimited = cfg.timeLimitSeconds === null || cfg.timeLimitSeconds === undefined || cfg.timeLimitSeconds <= 0;
   const timeLimitMs = unlimited ? Infinity : Math.max(500, cfg.timeLimitSeconds * 1000);
+  const deadlineMs = unlimited ? Infinity : (tStart + timeLimitMs);
+  function isExpired() {
+    return isStopRequested() || nowMs() >= deadlineMs;
+  }
   const plateauStopMs = (cfg.autoStopPlateauSeconds && cfg.autoStopPlateauSeconds > 0) ? (cfg.autoStopPlateauSeconds * 1000) : Infinity;
   const dayRestBonus = Int32Array.from(cfg.dayRestBonus || []);
   const gapMat = Int32Array.from(cfg.gapMat || []);
   const seedUsed = (cfg.seed !== undefined && cfg.seed !== null) ? (cfg.seed >>> 0) : 1337;
   const repairMode = cfg.repairMode || 'both'; // 'both' | 'regret2' | 'mrvGreedy'
   const enableElitePool = cfg.enableElitePool !== false;
+  const seedMode = cfg.seedMode || 'standard'; // 'standard' | 'student_aware'
 
   // 1. Hard conflict adjacency (respects manual overrides)
   const confAdjArr = Array.from({ length: numGroups }, () => []);
@@ -258,14 +272,16 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     timeline: []
   };
 
-  function buildFeasibleSeed(rng, noiseScale) {
+  function buildFeasibleSeed(rng, noiseScale, useStudentAware) {
     const assign = new Int32Array(numGroups).fill(-1);
     const dayLoads = new Int32Array(numDays);
     const dayConf = new Int32Array(numGroups * numDays);
     const sat = new Int32Array(numGroups);
     const placed = new Uint8Array(numGroups);
+    const saHardW = (activeC3Mode === 'hard') ? 450 : 0;
 
     for (let step = 0; step < numGroups; step++) {
+      if ((step & 7) === 0 && isExpired()) return null;
       let bestG = -1;
       let bestKey = -1e18;
       for (let g = 0; g < numGroups; g++) {
@@ -278,6 +294,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       const gT = groupTarget[g];
       const pInc = penIncT[g];
       const cNbs = confAdjT[g];
+      const aff = useStudentAware ? groupToStudentsT[g] : null;
 
       let bestD = -1;
       let bestCost = 1e18;
@@ -292,6 +309,14 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
           if (dn !== -1) {
             cost += (peGa[eIdx] === g) ? penEdgeCost(eIdx, d, dn) : penEdgeCost(eIdx, dn, d);
           }
+        }
+        if (useStudentAware && aff && aff.length) {
+          assign[g] = d;
+          for (let k = 0; k < aff.length; k++) {
+            const r = studentCost(aff[k], assign, activeC3Mode);
+            cost += r[0] + r[1] * saHardW;
+          }
+          assign[g] = -1;
         }
         if (cost < bestCost) { bestCost = cost; bestD = d; }
       }
@@ -519,8 +544,9 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   const tSeedStart = nowMs();
   let seed = warmSeed;
   if (!seed) {
-    for (let tries = 0; tries < 80 && !seed; tries++) {
-      seed = buildFeasibleSeed(rng, tries === 0 ? 0.01 : 40 + tries * 12);
+    for (let tries = 0; tries < 80 && !seed && !isExpired(); tries++) {
+      const useSA = (seedMode === 'student_aware' && tries < 3);
+      seed = buildFeasibleSeed(rng, tries === 0 ? 0.01 : 40 + tries * 12, useSA);
     }
   }
   inst.seedMs = Math.round((nowMs() - tSeedStart) * 10) / 10;
@@ -673,10 +699,11 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
 
   function greedyDaySwaps() {
     let improved = true;
-    while (improved && !isStopRequested() && (nowMs() - tStart < timeLimitMs)) {
+    while (improved && !isExpired()) {
       improved = false;
-      for (let d1 = 0; d1 < numDays; d1++) {
+      for (let d1 = 0; d1 < numDays && !isExpired(); d1++) {
         for (let d2 = d1 + 1; d2 < numDays; d2++) {
+          if ((d2 & 7) === 0 && isExpired()) return;
           const ok = evalAndMaybeApplyDaySwap(d1, d2, function (dObj, dH3) {
             return (dH3 < 0) || (dH3 === 0 && dObj < 0);
           }, 'daySwap');
@@ -729,15 +756,16 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   // Full Day-Order Local Polish: Swap + Shift + 2-opt Reversal (crucial for dense graphs >50%)
   function greedyDayOrderPolish() {
     greedyDaySwaps();
-    if (numDays < 3) return;
+    if (numDays < 3 || isExpired()) return;
     let improved = true;
     let passes = 0;
-    while (improved && passes < 4 && !isStopRequested() && (nowMs() - tStart < timeLimitMs)) {
+    while (improved && passes < 4 && !isExpired()) {
       improved = false;
       passes++;
       // Try all Day-Shift / Insert moves
-      for (let d1 = 0; d1 < numDays && !isStopRequested(); d1++) {
+      for (let d1 = 0; d1 < numDays && !isExpired(); d1++) {
         for (let d2 = 0; d2 < numDays; d2++) {
+          if ((d2 & 3) === 0 && isExpired()) return;
           if (Math.abs(d1 - d2) < 2) continue;
           buildDayShiftMap(d1, d2);
           if (evalAndMaybeApplyDayPerm(function (dObj, dH3) { return (dH3 < 0) || (dH3 === 0 && dObj < 0); }, 'dayShift')) {
@@ -746,15 +774,16 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
         }
       }
       // Try all 2-opt Day Segment Reversals
-      for (let d1 = 0; d1 < numDays - 2 && !isStopRequested(); d1++) {
+      for (let d1 = 0; d1 < numDays - 2 && !isExpired(); d1++) {
         for (let d2 = d1 + 2; d2 < numDays; d2++) {
+          if ((d2 & 3) === 0 && isExpired()) return;
           buildDay2OptMap(d1, d2);
           if (evalAndMaybeApplyDayPerm(function (dObj, dH3) { return (dH3 < 0) || (dH3 === 0 && dObj < 0); }, 'day2Opt')) {
             improved = true;
           }
         }
       }
-      if (improved) greedyDaySwaps();
+      if (improved && !isExpired()) greedyDaySwaps();
     }
   }
 
@@ -870,6 +899,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       const rem = ruined.slice();
 
       while (rem.length > 0) {
+        if (isExpired()) return null;
         let pickIdx = -1;
         let pickBestD = -1;
         let bestScore = -1e18;
@@ -989,15 +1019,15 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   const maxPossibleEdges = Math.max(1, (numGroups * (numGroups - 1)) / 2);
   const graphDensity = confEdges.length / maxPossibleEdges;
   const opProbs = graphDensity > 0.45
-    ? [0.32, 0.16, 0.22, 0.12, 0.10, 0.08]
-    : [0.44, 0.24, 0.20, 0.05, 0.04, 0.03];
+    ? [0.34, 0.14, 0.24, 0.16, 0.04, 0.08]
+    : [0.45, 0.20, 0.21, 0.08, 0.02, 0.04];
   const opCycleGain = [0, 0, 0, 0, 0, 0];
 
   function updateOpProbs() {
     let totalGain = 0;
     for (let i = 0; i < 6; i++) totalGain += opCycleGain[i];
     if (totalGain <= 0) return;
-    const floor = 0.03;
+    const floor = 0.02;
     const rem = 1.0 - floor * 6;
     for (let i = 0; i < 6; i++) {
       const targetP = floor + rem * (opCycleGain[i] / totalGain);
@@ -1024,13 +1054,92 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     }
   }
 
+  // Path Relinking between two feasible elite schedules to bridge basins and escape deep local optima
+  function pathRelink(startAssign, targetAssign) {
+    if (!startAssign || !targetAssign || isExpired()) return null;
+    const a = new Int32Array(startAssign);
+    const loads = new Int32Array(numDays);
+    const conf = new Int32Array(numGroups * numDays);
+    for (let g = 0; g < numGroups; g++) {
+      const d = a[g];
+      loads[d] += groupStudentCount[g];
+      const nbs = confAdjT[g];
+      for (let k = 0; k < nbs.length; k++) conf[nbs[k] * numDays + d]++;
+    }
+    const diff = [];
+    for (let g = 0; g < numGroups; g++) {
+      if (a[g] !== targetAssign[g]) diff.push(g);
+    }
+    if (diff.length < 3) return null;
+
+    let bestPathAssign = null;
+    let bestPathObj = Infinity;
+    let bestPathH3 = Infinity;
+    const maxSteps = Math.min(diff.length - 1, 24);
+    for (let step = 0; step < maxSteps && !isExpired(); step++) {
+      let pickIdx = -1;
+      let bestCost = 1e18;
+      for (let i = 0; i < diff.length; i++) {
+        const g = diff[i];
+        const td = targetAssign[g];
+        if (conf[g * numDays + td] > 0) continue;
+        if (maxCap > 0 && loads[td] + groupStudentCount[g] > maxCap) continue;
+        const pInc = penIncT[g];
+        let cost = 0;
+        for (let k = 0; k < pInc.length; k++) {
+          const eIdx = pInc[k];
+          const isA = peGa[eIdx] === g;
+          const dn = a[isA ? peGb[eIdx] : peGa[eIdx]];
+          cost += (isA ? penEdgeCost(eIdx, td, dn) : penEdgeCost(eIdx, dn, td))
+                - (isA ? penEdgeCost(eIdx, a[g], dn) : penEdgeCost(eIdx, dn, a[g]));
+        }
+        if (cost < bestCost) { bestCost = cost; pickIdx = i; }
+      }
+      if (pickIdx === -1) break;
+      const g = diff[pickIdx];
+      diff[pickIdx] = diff[diff.length - 1];
+      diff.pop();
+      const oldD = a[g];
+      const newD = targetAssign[g];
+      a[g] = newD;
+      loads[oldD] -= groupStudentCount[g];
+      loads[newD] += groupStudentCount[g];
+      const nbs = confAdjT[g];
+      for (let k = 0; k < nbs.length; k++) {
+        const off = nbs[k] * numDays;
+        conf[off + oldD]--;
+        conf[off + newD]++;
+      }
+      if (step >= 1 && step < maxSteps - 1) {
+        const ev = evalFull(a, activeC3Mode);
+        if (isBetterForMode(ev[0], ev[1], bestPathObj, bestPathH3)) {
+          bestPathObj = ev[0];
+          bestPathH3 = ev[1];
+          bestPathAssign = new Int32Array(a);
+        }
+      }
+    }
+    return bestPathAssign;
+  }
+
+  function drainInjectedElites() {
+    while (pendingEliteInjections.length > 0 && !isExpired()) {
+      const item = pendingEliteInjections.shift();
+      if (!item || !item.assign || item.assign.length !== numGroups) continue;
+      const arr = Int32Array.from(item.assign);
+      const ev = evalFull(arr, activeC3Mode);
+      updateElitePool(arr, ev[0], ev[1]);
+      recordBest(arr, ev[0], ev[1], false, null);
+    }
+  }
+
   function localPolish1Move() {
     let improved = true;
     let passes = 0;
-    while (improved && !isStopRequested() && passes < 8) {
+    while (improved && !isExpired() && passes < 8) {
       improved = false;
       passes++;
-      for (let g = 0; g < numGroups; g++) {
+      for (let g = 0; g < numGroups && !isExpired(); g++) {
         const oldD = cur[g];
         const gStud = groupStudentCount[g];
         const pInc = penIncT[g];
@@ -1090,7 +1199,8 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   updateElitePool(cur, curObj, curH3);
 
   function finishSearch(termReason) {
-    if (globalBest && !isStopRequested()) {
+    // Strictly respect deadline & user stop: only run final polish if time remains and not stopped/timed out
+    if (globalBest && !isExpired() && termReason !== 'TIME_LIMIT' && termReason !== 'USER_STOP') {
       [curObj, curH3] = loadState(globalBest);
       localPolish1Move();
       greedyDayOrderPolish();
@@ -1137,10 +1247,11 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   }
 
   function stepChunk() {
+    drainInjectedElites();
     const now = nowMs();
     if (isStopRequested()) { finishSearch('USER_STOP'); return false; }
     if (globalBestObj === 0 && globalBestH3 === 0) { finishSearch('ZERO_PENALTY_REACHED'); return false; }
-    if (now - tStart >= timeLimitMs) { finishSearch('TIME_LIMIT'); return false; }
+    if (now >= deadlineMs) { finishSearch('TIME_LIMIT'); return false; }
     if (globalBest !== null && (now - lastImpTime) >= plateauStopMs) {
       autoStopped = true;
       finishSearch('PLATEAU_AUTO_STOP');
@@ -1154,6 +1265,10 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     const p4 = p3 + opProbs[4];
 
     for (let iter = 0; iter < 3000; iter++) {
+      if ((iter & 255) === 0 && iter > 0) {
+        if (isStopRequested()) { finishSearch('USER_STOP'); return false; }
+        if (nowMs() >= deadlineMs) { finishSearch('TIME_LIMIT'); return false; }
+      }
       totalMoves++;
       const op = rng();
 
@@ -1491,7 +1606,12 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       let nextSeed = null;
       improvedSinceLastRestart = false;
       updateElitePool(cur, curObj, curH3);
-      if (restartIdx % 5 !== 0 && (elitePool.length > 0 || globalBest)) {
+      if (!isExpired() && enableElitePool && elitePool.length >= 2 && restartIdx % 3 === 0) {
+        const prTarget = elitePool[1 + ((rng() * (elitePool.length - 1)) | 0)].assign;
+        nextSeed = pathRelink(globalBest || cur, prTarget);
+        if (nextSeed) lastDestroyOpName = null;
+      }
+      if (!nextSeed && !isExpired() && restartIdx % 5 !== 0 && (elitePool.length > 0 || globalBest)) {
         const dIdx = selectDestroyOp();
         lastDestroyOpName = destroyNames[dIdx];
         const frac = (restartIdx % 3 === 1) ? 0.25 : ((restartIdx % 3 === 2) ? 0.40 : 0.55);
@@ -1512,9 +1632,9 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
         lastDestroyOpName = null;
       }
 
-      if (!nextSeed) {
-        for (let tries = 0; tries < 40 && !nextSeed; tries++) {
-          nextSeed = buildFeasibleSeed(rng, 50 + tries * 20);
+      if (!nextSeed && !isExpired()) {
+        for (let tries = 0; tries < 40 && !nextSeed && !isExpired(); tries++) {
+          nextSeed = buildFeasibleSeed(rng, 50 + tries * 20, false);
         }
       }
       if (nextSeed) {
@@ -1530,6 +1650,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     }
 
     if (isStopRequested()) { finishSearch('USER_STOP'); return false; }
+    if (nowMs() >= deadlineMs) { finishSearch('TIME_LIMIT'); return false; }
     if (!syncMode) {
       setTimeout(stepChunk, 0);
     }
