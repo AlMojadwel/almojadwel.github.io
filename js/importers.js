@@ -6,6 +6,7 @@
 
   var ALIASES = {
     student: ['student_id', 'student', 'student code', 'code', 'كود الطالب', 'الكود', 'رقم الطالب', 'الرقم القومي'],
+    student_name: ['student_name', 'student name', 'name', 'full_name', 'full name', 'الاسم', 'اسم الطالب', 'الاسم بالكامل'],
     course: ['course', 'course_name', 'subject', 'subject_name', 'المقرر', 'اسم المقرر', 'المادة', 'اسم المادة'],
     course_code: ['course_code', 'subject_code', 'كود المقرر', 'كود المادة'],
     level: ['level', 'student_level', 'المستوى', 'الفرقة'],
@@ -296,6 +297,7 @@
     var studentAliases = new Set(ALIASES.student.map(norm));
     var courseAliases = new Set(ALIASES.course.map(norm));
     var registrations = {};
+    var studentNames = {};
     var courseNames = {};
     var courseCodes = {};
     var levels = {};
@@ -328,6 +330,8 @@
         }
         courseCodes[course] = code;
       }
+      var sName = get('student_name');
+      if (sName && !studentNames[student]) studentNames[student] = sName;
       var lvl = get('level');
       if (lvl) levels[student] = lvl;
     }
@@ -376,6 +380,7 @@
 
     return {
       registrations: registrations,
+      student_names: studentNames,
       student_count: Object.keys(registrations).length,
       course_count: allCourses.length,
       enrollment_count: enrollCount,
@@ -402,16 +407,17 @@
     var rows = parsed.rows;
     if (!rows.length) throw new Error(trImp('الملف فارغ ولا يحتوي على بيانات', 'The file is empty.'));
 
-    var dateRe = /^\d{4}-\d{2}-\d{2}$/;
-    var headerIdx = 0, dateCol = -1, courseCol = -1, parallelCol = -1;
+    var dateRe = /^\d{4}-\d{2}-\d{2}(\|[12])?$/;
+    var headerIdx = 0, dateCol = -1, courseCol = -1, parallelCol = -1, periodCol = -1;
     var limit = Math.min(15, rows.length);
     for (var i = 0; i < limit; i++) {
       var norms = (rows[i] || []).map(norm);
       var dC = norms.findIndex(function (h) { return h === 'date' || h === 'exam date' || h === 'التاريخ' || h === 'تاريخ الامتحان'; });
       var pC = norms.findIndex(function (h) { return h.indexOf('بالتوازي') >= 0 || h.indexOf('parallel') >= 0 || h.indexOf('المواد المجدولة') >= 0 || h.indexOf('scheduled courses') >= 0; });
       var cC = norms.findIndex(function (h) { return h === 'course' || h === 'course name' || h === 'subject' || h === 'subject name' || h === 'المقرر' || h === 'اسم المقرر' || h === 'المادة' || h === 'اسم المادة'; });
+      var perC = norms.findIndex(function (h) { return h === 'period' || h === 'slot' || h === 'session' || h === 'الفترة' || h === 'فترة'; });
       if (dC >= 0 && (pC >= 0 || cC >= 0)) {
-        headerIdx = i; dateCol = dC; parallelCol = pC; courseCol = cC;
+        headerIdx = i; dateCol = dC; parallelCol = pC; courseCol = cC; periodCol = perC;
         break;
       }
     }
@@ -424,8 +430,17 @@
     for (var r = headerIdx + 1; r < rows.length; r++) {
       var row = rows[r] || [];
       if (dateCol >= row.length) continue;
-      var dRaw = String(row[dateCol] || '').trim().slice(0, 10);
+      var dFull = String(row[dateCol] || '').trim();
+      var dRaw = /^\d{4}-\d{2}-\d{2}\|[12]$/.test(dFull) ? dFull : dFull.slice(0, 10);
       if (!dateRe.test(dRaw)) continue;
+      if (dRaw.indexOf('|') < 0 && periodCol >= 0 && periodCol < row.length) {
+        var pTxt = String(row[periodCol] || '').trim().toLowerCase();
+        if (pTxt === '2' || pTxt.indexOf('2') >= 0 || pTxt.indexOf('ثان') >= 0 || pTxt.indexOf('مسا') >= 0 || pTxt.indexOf('afternoon') >= 0) {
+          dRaw = dRaw + '|2';
+        } else if (pTxt === '1' || pTxt.indexOf('1') >= 0 || pTxt.indexOf('أول') >= 0 || pTxt.indexOf('اول') >= 0 || pTxt.indexOf('صباح') >= 0 || pTxt.indexOf('morning') >= 0) {
+          dRaw = dRaw + '|1';
+        }
+      }
       if (parallelCol >= 0 && parallelCol < row.length) {
         var cell = String(row[parallelCol] || '').trim();
         if (!cell) continue;
@@ -448,11 +463,13 @@
     if (typeof global.XLSX === 'undefined') {
       throw new Error(trImp('مكتبة تصدير Excel (SheetJS) غير متاحة حاليًا. يمكنك استخدام تصدير CSV أو الطباعة/PDF.', 'Excel export library (SheetJS) is currently unavailable. Use CSV export or Print/PDF.'));
     }
-    var byDate = {};
+    var hasPeriods = Object.keys(scheduleObj || {}).some(function (c) { return String(scheduleObj[c] || '').indexOf('|') >= 0; });
+    var byKey = {};
     Object.keys(scheduleObj || {}).forEach(function (c) {
       var ds = String(scheduleObj[c]);
-      if (!byDate[ds]) byDate[ds] = [];
-      byDate[ds].push(String(c));
+      if (hasPeriods && ds.indexOf('|') < 0) ds = ds + '|1';
+      if (!byKey[ds]) byKey[ds] = [];
+      byKey[ds].push(String(c));
     });
     var arDays = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
     var enDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -460,30 +477,45 @@
 
     var aoa = [];
     aoa.push([title || (isEn ? 'Proposed Exam Schedule' : 'جدول الامتحانات المقترح')]);
-    var headers = isEn
-      ? (showCounts ? ['Day', 'Date', 'Scheduled Courses', 'Total Students'] : ['Day', 'Date', 'Scheduled Courses'])
-      : (showCounts ? ['اليوم', 'التاريخ', 'المواد المجدولة بالتوازي', 'إجمالي الطلاب'] : ['اليوم', 'التاريخ', 'المواد المجدولة بالتوازي']);
+    var headers;
+    if (hasPeriods) {
+      headers = isEn
+        ? (showCounts ? ['Day', 'Date', 'Period', 'Scheduled Courses', 'Total Students'] : ['Day', 'Date', 'Period', 'Scheduled Courses'])
+        : (showCounts ? ['اليوم', 'التاريخ', 'الفترة', 'المواد المجدولة بالتوازي', 'إجمالي الطلاب'] : ['اليوم', 'التاريخ', 'الفترة', 'المواد المجدولة بالتوازي']);
+    } else {
+      headers = isEn
+        ? (showCounts ? ['Day', 'Date', 'Scheduled Courses', 'Total Students'] : ['Day', 'Date', 'Scheduled Courses'])
+        : (showCounts ? ['اليوم', 'التاريخ', 'المواد المجدولة بالتوازي', 'إجمالي الطلاب'] : ['اليوم', 'التاريخ', 'المواد المجدولة بالتوازي']);
+    }
     aoa.push(headers);
 
-    Object.keys(byDate).sort().forEach(function (dIso) {
-      var courses = byDate[dIso].slice().sort();
+    Object.keys(byKey).sort().forEach(function (slotKey) {
+      var parts = slotKey.split('|');
+      var dIso = parts[0];
+      var pNum = parts[1] || '1';
+      var pLabel = isEn ? (pNum === '2' ? 'Period 2' : 'Period 1') : (pNum === '2' ? 'الفترة الثانية' : 'الفترة الأولى');
+      var courses = byKey[slotKey].slice().sort();
       var dayName = '';
       try {
         var jsDay = new Date(dIso + 'T00:00:00Z').getUTCDay();
         dayName = isEn ? enDays[jsDay] : arDays[jsDay];
       } catch (_) {}
-      if (showCounts) {
-        var cTxt = courses.map(function (c) { return c + ' (' + (courseCounts[c] || 0) + (isEn ? '' : ' طالب') + ')'; }).join(' ، ');
-        var totS = courses.reduce(function (acc, c) { return acc + (courseCounts[c] || 0); }, 0);
-        aoa.push([dayName, dIso, cTxt, totS]);
+      var cCell = showCounts
+        ? courses.map(function (c) { return c + ' (' + (courseCounts[c] || 0) + (isEn ? '' : ' طالب') + ')'; }).join(' ، ')
+        : courses.join(' ، ');
+      var totS = courses.reduce(function (acc, c) { return acc + (courseCounts[c] || 0); }, 0);
+      if (hasPeriods) {
+        aoa.push(showCounts ? [dayName, dIso, pLabel, cCell, totS] : [dayName, dIso, pLabel, cCell]);
       } else {
-        aoa.push([dayName, dIso, courses.join(' ، ')]);
+        aoa.push(showCounts ? [dayName, dIso, cCell, totS] : [dayName, dIso, cCell]);
       }
     });
 
     var ws = global.XLSX.utils.aoa_to_sheet(aoa);
     ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }];
-    ws['!cols'] = [{ wch: 14 }, { wch: 15 }, { wch: 70 }].concat(showCounts ? [{ wch: 16 }] : []);
+    ws['!cols'] = hasPeriods
+      ? [{ wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 68 }].concat(showCounts ? [{ wch: 16 }] : [])
+      : [{ wch: 14 }, { wch: 15 }, { wch: 70 }].concat(showCounts ? [{ wch: 16 }] : []);
     var wb = global.XLSX.utils.book_new();
     if (!isEn) {
       wb.Workbook = { Views: [{ RTL: true }] };

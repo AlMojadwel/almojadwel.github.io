@@ -279,6 +279,33 @@
     return same / allKeys.size;
   }
 
+  function parseSlotToken(token) {
+    var raw = String(token || '').trim();
+    if (!raw) return null;
+    var parts = raw.split('|');
+    var ds = parts[0].trim();
+    var hasP = parts.length > 1 && (parts[1].trim() === '1' || parts[1].trim() === '2');
+    var p = hasP ? Number(parts[1].trim()) : 1;
+    var ord = isoToOrdinal(ds);
+    var iso = ordinalToIso(ord);
+    return { ord: ord, iso: iso, period: p, hasPeriod: hasP, slotKey: hasP ? (iso + '|' + p) : iso };
+  }
+
+  function sameDayPairPolicy(diffA, diffB, allowEasyMedium, penaltyMode) {
+    var da = String(diffA || 'medium').toLowerCase();
+    var db = String(diffB || 'medium').toLowerCase();
+    var pm = (penaltyMode === 'balanced' || penaltyMode === 'flexible') ? penaltyMode : 'emergency';
+    if (da === 'easy' && db === 'easy') {
+      var penE = pm === 'flexible' ? 100 : (pm === 'balanced' ? 250 : 500);
+      return { allowed: true, penalty: penE, pressure: 60, pressureOk: 30 };
+    }
+    if (allowEasyMedium && ((da === 'easy' && db === 'medium') || (da === 'medium' && db === 'easy'))) {
+      var penM = pm === 'flexible' ? 150 : (pm === 'balanced' ? 400 : 750);
+      return { allowed: true, penalty: penM, pressure: 90, pressureOk: 45 };
+    }
+    return { allowed: false, penalty: 0, pressure: 0, pressureOk: 0 };
+  }
+
   function evaluateSchedule(schedule, registrations, difficulties, examRequired, nonStudyHolidays, difficultyTargets, courseTargets, maxStudentsPerDay, options) {
     difficulties = difficulties || {};
     examRequired = examRequired || {};
@@ -290,6 +317,10 @@
       : (options.fairness_multi_consec !== undefined ? !!options.fairness_multi_consec : true);
     var manualOverrides = options.manualOverrides || options.manual_overrides || null;
     var titaniumLinks = options.titaniumLinks || options.titanium_links || null;
+    var allowEasyMediumSameDay = !!(options.allowEasyMediumSameDay || options.allow_easy_medium_same_day);
+    var rawPm = options.twoPeriodPenaltyMode || options.two_period_penalty_mode || 'emergency';
+    var twoPeriodPenaltyMode = (rawPm === 'balanced' || rawPm === 'flexible') ? rawPm : 'emergency';
+    var twoPeriodActive = !!(options.twoPeriodMode || options.two_period_mode);
 
     var nonStudyList = Array.from(new Set((nonStudyHolidays || []).filter(Boolean))).sort();
     var nonStudyOrds = nonStudyList.map(isoToOrdinal);
@@ -307,13 +338,20 @@
 
     var parsedOrd = {};
     var parsedIso = {};
+    var parsedPeriod = {};
+    var parsedSlotKey = {};
     Object.keys(schedule || {}).forEach(function (c) {
       if (requiredExam(c, examRequired)) {
         var ds = String(schedule[c] || '').trim();
         if (!ds) return;
         try {
-          parsedOrd[c] = isoToOrdinal(ds);
-          parsedIso[c] = ordinalToIso(parsedOrd[c]);
+          var tok = parseSlotToken(ds);
+          if (!tok) return;
+          parsedOrd[c] = tok.ord;
+          parsedIso[c] = tok.iso;
+          parsedPeriod[c] = tok.period;
+          if (tok.hasPeriod) twoPeriodActive = true;
+          parsedSlotKey[c] = tok.iso + '|' + tok.period;
         } catch (_) {
           // Ignore incomplete/malformed date token so the rest of the schedule still evaluates
         }
@@ -356,10 +394,17 @@
           var b = enrolled[j];
           if (parsedOrd[b] !== undefined && parsedOrd[a] === parsedOrd[b]) {
             var k = a + '\u0000' + b;
-            // If manual overrides removed this conflict, do not flag as an active conflict violation
             if (effectivePairSet && !effectivePairSet.has(k)) continue;
-            if (!courseConflicts[k]) courseConflicts[k] = { a: a, b: b, students: new Set() };
-            courseConflicts[k].students.add(String(student));
+            if (!twoPeriodActive || parsedPeriod[a] === parsedPeriod[b]) {
+              if (!courseConflicts[k]) courseConflicts[k] = { a: a, b: b, students: new Set() };
+              courseConflicts[k].students.add(String(student));
+            } else {
+              var pol = sameDayPairPolicy(difficulties[a], difficulties[b], allowEasyMediumSameDay, twoPeriodPenaltyMode);
+              if (!pol.allowed) {
+                if (!courseConflicts[k]) courseConflicts[k] = { a: a, b: b, students: new Set(), same_day_forbidden: true };
+                courseConflicts[k].students.add(String(student));
+              }
+            }
           }
         }
       }
@@ -373,6 +418,28 @@
         if (parsedOrd[a] !== undefined && parsedOrd[b] !== undefined && parsedOrd[a] === parsedOrd[b]) {
           if (!courseConflicts[k]) {
             courseConflicts[k] = { a: a, b: b, students: new Set(), manual_override: true };
+          }
+        }
+      });
+    }
+
+    // Check Course Date Constraints (pin / range) if provided
+    var courseDateConstraints = options.courseDateConstraints || options.course_date_constraints || [];
+    var dateConstraintViolations = [];
+    if (courseDateConstraints && courseDateConstraints.length) {
+      courseDateConstraints.forEach(function (dc) {
+        if (!dc || !dc.course) return;
+        var iso = parsedIso[dc.course];
+        if (!iso) return;
+        if (dc.type === 'pin' && dc.date) {
+          if (iso !== dc.date) {
+            dateConstraintViolations.push({ course: dc.course, type: 'pin', expected: dc.date, actual: iso });
+          }
+        } else if (dc.type === 'range') {
+          var badMin = dc.min_date && iso < dc.min_date;
+          var badMax = dc.max_date && iso > dc.max_date;
+          if (badMin || badMax) {
+            dateConstraintViolations.push({ course: dc.course, type: 'range', min_date: dc.min_date || null, max_date: dc.max_date || null, actual: iso });
           }
         }
       });
@@ -404,7 +471,14 @@
       allScheduledOrds.push(parsedOrd[c]);
     });
 
+    var slotCourses = {};
+    Object.keys(parsedIso).forEach(function (c) {
+      var sk = twoPeriodActive ? parsedSlotKey[c] : parsedIso[c];
+      if (!slotCourses[sk]) slotCourses[sk] = [];
+      slotCourses[sk].push(c);
+    });
     var dailyStudentLoads = {};
+    var slotStudentLoads = {};
     var daysExceedingCapacity = [];
     var maxDailyStudents = 0;
     Object.keys(dailyCourses).sort().forEach(function (dIso) {
@@ -415,11 +489,30 @@
         totalSeats += cnt;
         return { course: c, students: cnt };
       });
-      if (totalSeats > maxDailyStudents) maxDailyStudents = totalSeats;
-      var exceeds = !!(capLimit && totalSeats > capLimit);
-      dailyStudentLoads[dIso] = { total_students: totalSeats, course_count: csSorted.length, courses: cList, exceeds_capacity: exceeds };
-      if (exceeds) daysExceedingCapacity.push({ date: dIso, total_students: totalSeats, limit: capLimit });
+      if (!twoPeriodActive) {
+        if (totalSeats > maxDailyStudents) maxDailyStudents = totalSeats;
+        var exceeds = !!(capLimit && totalSeats > capLimit);
+        dailyStudentLoads[dIso] = { total_students: totalSeats, course_count: csSorted.length, courses: cList, exceeds_capacity: exceeds };
+        if (exceeds) daysExceedingCapacity.push({ date: dIso, total_students: totalSeats, limit: capLimit });
+      } else {
+        dailyStudentLoads[dIso] = { total_students: totalSeats, course_count: csSorted.length, courses: cList, exceeds_capacity: false };
+      }
     });
+    if (twoPeriodActive) {
+      Object.keys(slotCourses).sort().forEach(function (sk) {
+        var csSorted = slotCourses[sk].slice().sort();
+        var totalSeats = 0;
+        var cList = csSorted.map(function (c) {
+          var cnt = courseStudentCounts[c] || 0;
+          totalSeats += cnt;
+          return { course: c, students: cnt };
+        });
+        if (totalSeats > maxDailyStudents) maxDailyStudents = totalSeats;
+        var exceeds = !!(capLimit && totalSeats > capLimit);
+        slotStudentLoads[sk] = { total_students: totalSeats, course_count: csSorted.length, courses: cList, exceeds_capacity: exceeds };
+        if (exceeds) daysExceedingCapacity.push({ date: sk, total_students: totalSeats, limit: capLimit });
+      });
+    }
 
     var studentsConsecutive = new Set();
     var students3Day = new Set();
@@ -431,6 +524,8 @@
     var perStudent = [];
     var objectiveScore = 0;
     var hardC3Violations = 0;
+    var sameDayDoubleStudents = new Set();
+    var sameDayDoublePairs = 0;
     var totalGapCount = 0;
     var totalGapSum = 0;
 
@@ -465,46 +560,100 @@
       if (maxRun >= 3) students3Day.add(student);
       if (studentConsecPairs >= 2) studentsMultiConsec.add(student);
 
+      // Detect double-exam days in two-period mode: Easy+Easy => Hard target (3d), Easy+Medium => Hard+1 (4d)
+      var doubleDayCombTarget = {};
+      if (twoPeriodActive) {
+        var byOrdTmp = {};
+        items.forEach(function (it) {
+          if (!byOrdTmp[it.ord]) byOrdTmp[it.ord] = [];
+          byOrdTmp[it.ord].push(String(difficulties[it.course] || 'medium').toLowerCase());
+        });
+        var hardT = targets.hard !== undefined ? targets.hard : 3;
+        Object.keys(byOrdTmp).forEach(function (oKey) {
+          var dsArr = byOrdTmp[oKey];
+          if (dsArr.length >= 2) {
+            var allEasy = dsArr.every(function (d) { return d === 'easy'; });
+            doubleDayCombTarget[Number(oKey)] = allEasy ? hardT : Math.min(7, hardT + 1);
+          }
+        });
+      }
+
       var shortfalls = [];
       var examsDetail = items.map(function (it) {
         var diff = String(difficulties[it.course] || 'medium').toLowerCase();
-        var target = resolveCourseTarget(it.course, difficulties, targets, cTargets);
+        var baseTarget = resolveCourseTarget(it.course, difficulties, targets, cTargets);
+        var combT = doubleDayCombTarget[it.ord];
+        var effTarget = combT !== undefined ? Math.max(baseTarget, combT) : baseTarget;
         var gapBefore = (prevDayMap[it.ord] !== undefined) ? effectiveStudyGapOrd(prevDayMap[it.ord], it.ord, nonStudyOrds) : null;
         if (gapBefore !== null) {
           totalNonFirstExams++;
-          if (gapBefore < target) {
+          if (gapBefore < effTarget) {
             difficultyShortfalls++;
-            shortfalls.push({ course: it.course, gap_days: gapBefore, target_days: target, difficulty: diff });
+            shortfalls.push({ course: it.course, gap_days: gapBefore, target_days: effTarget, difficulty: diff });
           }
         }
-        return { course: it.course, date: it.iso, ord: it.ord, difficulty: diff, gap_before: gapBefore, target_days: target };
+        return { course: it.course, date: it.iso, period: parsedPeriod[it.course] || 1, ord: it.ord, difficulty: diff, gap_before: gapBefore, target_days: effTarget, base_target: baseTarget, combined_same_day: combT !== undefined };
       });
 
       // Unified Objective Penalty Score (100% parity with solver_worker_code.js)
+      // studentPenalty tracks realistic student pressure (decoupled from 500/750 steering weights)
+      var studentPenalty = 0;
+      var studentSameDayPairs = 0;
       for (var ie = 0; ie < examsDetail.length; ie++) {
         var d1o = examsDetail[ie].ord;
         for (var je = ie + 1; je < examsDetail.length; je++) {
           var d2o = examsDetail[je].ord;
-          if (d2o === d1o) continue;
+          if (d2o === d1o) {
+            if (twoPeriodActive && examsDetail[ie].period !== examsDetail[je].period) {
+              var sdPol = sameDayPairPolicy(examsDetail[ie].difficulty, examsDetail[je].difficulty, allowEasyMediumSameDay, twoPeriodPenaltyMode);
+              if (sdPol.allowed) {
+                objectiveScore += sdPol.penalty;
+                var prepAdequate = (examsDetail[ie].gap_before === null) || (examsDetail[ie].gap_before >= examsDetail[ie].target_days);
+                studentPenalty += prepAdequate ? sdPol.pressureOk : sdPol.pressure;
+                sameDayDoublePairs++;
+                studentSameDayPairs++;
+                sameDayDoubleStudents.add(student);
+              }
+            }
+            continue;
+          }
           var ge = effectiveStudyGapOrd(d1o, d2o, nonStudyOrds);
-          var td = examsDetail[je].target_days;
-          objectiveScore += pairGapPenalty(ge, td);
+          var td = examsDetail[je].base_target;
+          var pPen = pairGapPenalty(ge, td);
+          objectiveScore += pPen;
+          studentPenalty += pPen;
         }
       }
+      // Combined preparation penalty for double-exam days (Easy+Easy = Hard, Easy+Medium = Hard+1)
+      if (twoPeriodActive) {
+        Object.keys(doubleDayCombTarget).forEach(function (oKey) {
+          var oNum = Number(oKey);
+          if (prevDayMap[oNum] !== undefined) {
+            var gPrev = effectiveStudyGapOrd(prevDayMap[oNum], oNum, nonStudyOrds);
+            var combPen = pairGapPenalty(gPrev, doubleDayCombTarget[oNum]);
+            objectiveScore += combPen;
+            studentPenalty += combPen;
+          }
+        });
+      }
       if (fairness && items.length >= 4 && studentConsecPairs >= 2) {
-        objectiveScore += (studentConsecPairs - 1) * 40;
+        var fPen = (studentConsecPairs - 1) * 40;
+        objectiveScore += fPen;
+        studentPenalty += fPen;
       }
       for (var kd = 0; kd < uniqOrds.length - 2; kd++) {
         if (effectiveStudyGapOrd(uniqOrds[kd], uniqOrds[kd + 1], nonStudyOrds) === 0 &&
             effectiveStudyGapOrd(uniqOrds[kd + 1], uniqOrds[kd + 2], nonStudyOrds) === 0) {
           if (c3Mode === 'hard') hardC3Violations += 1;
-          else if (c3Mode === 'soft') objectiveScore += 250;
+          else if (c3Mode === 'soft') { objectiveScore += 250; studentPenalty += 250; }
         }
       }
 
       perStudent.push({
         student: student,
         exam_count: items.length,
+        student_penalty: studentPenalty,
+        same_day_double_pairs: studentSameDayPairs,
         consecutive_exam_days: maxRun,
         consecutive_exam_pairs: studentConsecPairs,
         study_gaps: studentGaps,
@@ -535,9 +684,14 @@
       var a3 = a.consecutive_exam_days >= 3 ? 1 : 0;
       var b3 = b.consecutive_exam_days >= 3 ? 1 : 0;
       if (b3 !== a3) return b3 - a3;
+      var pa = a.student_penalty || 0;
+      var pb = b.student_penalty || 0;
+      if (pb !== pa) return pb - pa;
+      var sda = a.same_day_double_pairs || 0;
+      var sdb = b.same_day_double_pairs || 0;
+      if (sdb !== sda) return sdb - sda;
       if (b.consecutive_exam_pairs !== a.consecutive_exam_pairs) return b.consecutive_exam_pairs - a.consecutive_exam_pairs;
       if (b.difficulty_shortfalls.length !== a.difficulty_shortfalls.length) return b.difficulty_shortfalls.length - a.difficulty_shortfalls.length;
-      if (b.consecutive_exam_days !== a.consecutive_exam_days) return b.consecutive_exam_days - a.consecutive_exam_days;
       return b.exam_count - a.exam_count;
     });
 
@@ -549,6 +703,7 @@
       missing.length === 0 &&
       daysExceedingCapacity.length === 0 &&
       titaniumViolations.length === 0 &&
+      dateConstraintViolations.length === 0 &&
       !hardC3Violated
     );
 
@@ -576,6 +731,7 @@
       consecutive_3_mode_applied: c3Mode,
       fairness_multi_consec_applied: fairness,
       titanium_violations: titaniumViolations,
+      date_constraint_violations: dateConstraintViolations,
       course_count: allExamCourses.length,
       scheduled_course_count: Object.keys(parsedIso).length,
       non_exam_course_count: nonExamCount,
@@ -601,6 +757,10 @@
       non_study_holidays_applied: nonStudyList,
       objective_score: objectiveScore,
       course_student_counts: courseStudentCounts,
+      two_period_mode_applied: twoPeriodActive,
+      same_day_double_exam_students: sameDayDoubleStudents.size,
+      same_day_double_exam_pairs: sameDayDoublePairs,
+      slot_student_loads: slotStudentLoads,
       daily_student_loads: dailyStudentLoads,
       max_daily_students: maxDailyStudents,
       max_students_per_day_limit: capLimit,
@@ -623,6 +783,8 @@
     effectiveStudyGapOrd: effectiveStudyGapOrd,
     effectiveStudyGap: effectiveStudyGap,
     pairKey: pairKey,
+    parseSlotToken: parseSlotToken,
+    sameDayPairPolicy: sameDayPairPolicy,
     pairGapPenalty: pairGapPenalty,
     computeWorstPossiblePenalty: computeWorstPossiblePenalty,
     buildConflicts: buildConflicts,

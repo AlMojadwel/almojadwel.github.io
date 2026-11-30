@@ -87,6 +87,42 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     }
   }
   const confAdjT = confAdjArr.map(a => Int32Array.from(a));
+  const slotsPerDay = (cfg.slotsPerDay === 2) ? 2 : 1;
+  const hardTarget = (cfg.hardTarget !== undefined && cfg.hardTarget !== null) ? Number(cfg.hardTarget) : 3;
+  const groupIsEasy = (cfg.groupIsEasy && cfg.groupIsEasy.length === numGroups) ? Uint8Array.from(cfg.groupIsEasy) : null;
+  function pairGapPenW(gapEff, targetDest) {
+    if (gapEff === 0) return 15 + 10 * targetDest;
+    const sf = targetDest - gapEff;
+    return sf > 0 ? (sf * sf) : 0;
+  }
+  const numCalDays = (slotsPerDay === 2) ? (numDays >> 1) : numDays;
+  const sameDayAdjArr = Array.from({ length: numGroups }, () => []);
+  const sameDayMatrix = (slotsPerDay === 2) ? new Uint8Array(numGroups * numGroups) : null;
+  if (slotsPerDay === 2) {
+    const sdEdges = cfg.sameDayEdges || [];
+    for (let i = 0; i < sdEdges.length; i++) {
+      const ga = sdEdges[i][0], gb = sdEdges[i][1];
+      if (ga === gb) continue;
+      if (!sameDayMatrix[ga * numGroups + gb]) {
+        sameDayMatrix[ga * numGroups + gb] = 1;
+        sameDayMatrix[gb * numGroups + ga] = 1;
+        sameDayAdjArr[ga].push(gb);
+        sameDayAdjArr[gb].push(ga);
+      }
+    }
+  }
+  const sameDayAdjT = sameDayAdjArr.map(a => Int32Array.from(a));
+  const hasAllowedMask = !!(cfg.allowedDayMask && cfg.allowedDayMask.length === numGroups * numDays);
+  const allowedMask = hasAllowedMask ? Uint8Array.from(cfg.allowedDayMask) : null;
+  const allowedCount = hasAllowedMask ? new Int32Array(numGroups) : null;
+  if (hasAllowedMask) {
+    for (let g = 0; g < numGroups; g++) {
+      let c = 0;
+      const off = g * numDays;
+      for (let d = 0; d < numDays; d++) if (allowedMask[off + d]) c++;
+      allowedCount[g] = c;
+    }
+  }
 
   // 2. Exact directional quadratic-shortfall penalty edges: [ga, gb, fwd0..fwd6, rev0..rev6] with ga < gb
   const worstPossiblePenalty = cfg.worstPossiblePenalty || 0;
@@ -98,6 +134,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   // Flat 7-slot stride per edge for O(1) cache-friendly lookup across gaps 0..6
   const peFwd = new Int32Array(numPenEdges * 7);
   const peRev = new Int32Array(numPenEdges * 7);
+  const peSameDay = new Int32Array(numPenEdges);
   const penIncArr = Array.from({ length: numGroups }, () => []);
 
   for (let i = 0; i < numPenEdges; i++) {
@@ -108,6 +145,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       peFwd[base7 + gGap] = e[2 + gGap] || 0;
       peRev[base7 + gGap] = e[9 + gGap] || 0;
     }
+    peSameDay[i] = e[16] || 0;
     penIncArr[e[0]].push(i);
     penIncArr[e[1]].push(i);
   }
@@ -117,9 +155,11 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     if (da === db) return 0;
     if (da < db) {
       const gEff = gapMat[da * numDays + db];
+      if (gEff === -2) return peSameDay[eIdx];
       return (gEff >= 0 && gEff <= 6) ? peFwd[eIdx * 7 + gEff] : 0;
     } else {
       const gEff = gapMat[db * numDays + da];
+      if (gEff === -2) return peSameDay[eIdx];
       return (gEff >= 0 && gEff <= 6) ? peRev[eIdx * 7 + gEff] : 0;
     }
   }
@@ -144,7 +184,10 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
 
   // Dynamic single-allocation scratch buffers (ZERO fixed 32-item limit!)
   const dayScratch = new Int32Array(maxEnrLen);
+  const easyScratch = new Uint8Array(maxEnrLen);
   const dayPresStamp = new Int32Array(numDays);
+  const dayPresCnt = new Uint8Array(numDays);
+  const dayPresNonEasy = new Uint8Array(numDays);
   let dayPresCounter = 1;
 
   // Hybrid exact studentCost: insertion sort for small len (<=10), O(len + D) bucket scan for large len (>10)
@@ -162,23 +205,42 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     if (len <= 10) {
       let validLen = 0;
       for (let i = 0; i < len; i++) {
-        const d = assign[enr[i]];
-        if (d >= 0) dayScratch[validLen++] = d;
+        const gId = enr[i];
+        const rawD = assign[gId];
+        if (rawD >= 0) {
+          dayScratch[validLen] = (slotsPerDay === 2) ? (rawD & ~1) : rawD;
+          if (slotsPerDay === 2) easyScratch[validLen] = groupIsEasy ? groupIsEasy[gId] : 1;
+          validLen++;
+        }
       }
       if (validLen < 3) return [0, 0];
       for (let i = 1; i < validLen; i++) {
         const v = dayScratch[i];
+        const ev = (slotsPerDay === 2) ? easyScratch[i] : 1;
         let j = i - 1;
         while (j >= 0 && dayScratch[j] > v) {
           dayScratch[j + 1] = dayScratch[j];
+          if (slotsPerDay === 2) easyScratch[j + 1] = easyScratch[j];
           j--;
         }
         dayScratch[j + 1] = v;
+        if (slotsPerDay === 2) easyScratch[j + 1] = ev;
       }
       let prev = dayScratch[0];
+      let prevBeforeCur = -1;
+      let curCount = 1;
+      let curAllEasy = (slotsPerDay === 2) ? (easyScratch[0] === 1) : true;
       for (let i = 1; i < validLen; i++) {
         const curD = dayScratch[i];
-        if (curD === prev) continue;
+        if (curD === prev) {
+          curCount++;
+          if (slotsPerDay === 2 && easyScratch[i] === 0) curAllEasy = false;
+          continue;
+        }
+        if (slotsPerDay === 2 && curCount >= 2 && prevBeforeCur !== -1) {
+          const combT = curAllEasy ? hardTarget : Math.min(7, hardTarget + 1);
+          sc += pairGapPenW(gapMat[prevBeforeCur * numDays + prev], combT) * mult;
+        }
         if (gapMat[prev * numDays + curD] === 0) {
           consecP++;
           run++;
@@ -189,16 +251,32 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
         } else {
           run = 1;
         }
+        prevBeforeCur = prev;
         prev = curD;
+        curCount = 1;
+        curAllEasy = (slotsPerDay === 2) ? (easyScratch[i] === 1) : true;
+      }
+      if (slotsPerDay === 2 && curCount >= 2 && prevBeforeCur !== -1) {
+        const combT = curAllEasy ? hardTarget : Math.min(7, hardTarget + 1);
+        sc += pairGapPenW(gapMat[prevBeforeCur * numDays + prev], combT) * mult;
       }
     } else {
       dayPresCounter++;
       if (dayPresCounter >= 2147483000) { dayPresStamp.fill(0); dayPresCounter = 1; }
       let minD = numDays, maxD = -1;
       for (let i = 0; i < len; i++) {
-        const d = assign[enr[i]];
-        if (d >= 0) {
-          dayPresStamp[d] = dayPresCounter;
+        const gId = enr[i];
+        const rawD = assign[gId];
+        if (rawD >= 0) {
+          const d = (slotsPerDay === 2) ? (rawD & ~1) : rawD;
+          if (dayPresStamp[d] !== dayPresCounter) {
+            dayPresStamp[d] = dayPresCounter;
+            dayPresCnt[d] = 1;
+            dayPresNonEasy[d] = (slotsPerDay === 2 && groupIsEasy && !groupIsEasy[gId]) ? 1 : 0;
+          } else {
+            dayPresCnt[d]++;
+            if (slotsPerDay === 2 && groupIsEasy && !groupIsEasy[gId]) dayPresNonEasy[d] = 1;
+          }
           if (d < minD) minD = d;
           if (d > maxD) maxD = d;
         }
@@ -207,7 +285,12 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       let prev = minD;
       for (let d = minD + 1; d <= maxD; d++) {
         if (dayPresStamp[d] !== dayPresCounter) continue;
-        if (gapMat[prev * numDays + d] === 0) {
+        const g = gapMat[prev * numDays + d];
+        if (slotsPerDay === 2 && dayPresCnt[d] >= 2) {
+          const combT = dayPresNonEasy[d] ? Math.min(7, hardTarget + 1) : hardTarget;
+          sc += pairGapPenW(g, combT) * mult;
+        }
+        if (g === 0) {
           consecP++;
           run++;
           if (run >= 3) {
@@ -288,7 +371,8 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       let bestKey = -1e18;
       for (let g = 0; g < numGroups; g++) {
         if (placed[g]) continue;
-        const key = sat[g] * 10000 + groupTarget[g] * 500 + confAdjT[g].length * 20 + rng() * noiseScale;
+        const maskPri = hasAllowedMask ? ((numDays - allowedCount[g]) * 100000) : 0;
+        const key = maskPri + sat[g] * 10000 + groupTarget[g] * 500 + confAdjT[g].length * 20 + rng() * noiseScale;
         if (key > bestKey) { bestKey = key; bestG = g; }
       }
       const g = bestG;
@@ -301,6 +385,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       let bestD = -1;
       let bestCost = 1e18;
       for (let d = 0; d < numDays; d++) {
+        if (hasAllowedMask && !allowedMask[g * numDays + d]) continue;
         if (dayConf[g * numDays + d] > 0) continue;
         if (maxCap > 0 && dayLoads[d] + gStud > maxCap) continue;
         let cost = -dayRestBonus[d] * (gT * 4 + 1) + rng() * (noiseScale * 0.5);
@@ -330,6 +415,15 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
         const nb = cNbs[k];
         if (dayConf[nb * numDays + bestD] === 0) sat[nb]++;
         dayConf[nb * numDays + bestD]++;
+      }
+      if (slotsPerDay === 2) {
+        const sibD = bestD ^ 1;
+        const sdNbs = sameDayAdjT[g];
+        for (let k = 0; k < sdNbs.length; k++) {
+          const nb = sdNbs[k];
+          if (dayConf[nb * numDays + sibD] === 0) sat[nb]++;
+          dayConf[nb * numDays + sibD]++;
+        }
       }
     }
     return assign;
@@ -595,6 +689,11 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       dayLoads[d] += groupStudentCount[g];
       const nbs = confAdjT[g];
       for (let k = 0; k < nbs.length; k++) dayConf[nbs[k] * numDays + d]++;
+      if (slotsPerDay === 2) {
+        const sib = d ^ 1;
+        const sdNbs = sameDayAdjT[g];
+        for (let k = 0; k < sdNbs.length; k++) dayConf[sdNbs[k] * numDays + sib]++;
+      }
     }
     let obj = 0;
     for (let i = 0; i < numPenEdges; i++) {
@@ -619,6 +718,13 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       if (cur[g] === d1 || cur[g] === d2) swapGroupBuf[swLen++] = g;
     }
     if (swLen === 0) return false;
+    if (hasAllowedMask) {
+      for (let i = 0; i < swLen; i++) {
+        const g = swapGroupBuf[i];
+        const nd = (cur[g] === d1) ? d2 : d1;
+        if (!allowedMask[g * numDays + nd]) return false;
+      }
+    }
 
     edgeStampCounter++;
     if (edgeStampCounter >= 2147483000) { edgeStamp.fill(0); edgeStampCounter = 1; }
@@ -699,17 +805,38 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     }
   }
 
+  function buildCalDaySwapMap(c1, c2) {
+    for (let s = 0; s < numDays; s++) permDayMap[s] = s;
+    permDayMap[c1 * 2] = c2 * 2;
+    permDayMap[c1 * 2 + 1] = c2 * 2 + 1;
+    permDayMap[c2 * 2] = c1 * 2;
+    permDayMap[c2 * 2 + 1] = c1 * 2 + 1;
+  }
+
   function greedyDaySwaps() {
     let improved = true;
     while (improved && !isExpired()) {
       improved = false;
-      for (let d1 = 0; d1 < numDays && !isExpired(); d1++) {
-        for (let d2 = d1 + 1; d2 < numDays; d2++) {
-          if ((d2 & 7) === 0 && isExpired()) return;
-          const ok = evalAndMaybeApplyDaySwap(d1, d2, function (dObj, dH3) {
-            return (dH3 < 0) || (dH3 === 0 && dObj < 0);
-          }, 'daySwap');
-          if (ok) improved = true;
+      if (slotsPerDay === 2) {
+        for (let c1 = 0; c1 < numCalDays && !isExpired(); c1++) {
+          for (let c2 = c1 + 1; c2 < numCalDays; c2++) {
+            if ((c2 & 7) === 0 && isExpired()) return;
+            buildCalDaySwapMap(c1, c2);
+            const ok = evalAndMaybeApplyDayPerm(function (dObj, dH3) {
+              return (dH3 < 0) || (dH3 === 0 && dObj < 0);
+            }, 'daySwap');
+            if (ok) improved = true;
+          }
+        }
+      } else {
+        for (let d1 = 0; d1 < numDays && !isExpired(); d1++) {
+          for (let d2 = d1 + 1; d2 < numDays; d2++) {
+            if ((d2 & 7) === 0 && isExpired()) return;
+            const ok = evalAndMaybeApplyDaySwap(d1, d2, function (dObj, dH3) {
+              return (dH3 < 0) || (dH3 === 0 && dObj < 0);
+            }, 'daySwap');
+            if (ok) improved = true;
+          }
         }
       }
     }
@@ -723,6 +850,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     let anyMoved = false;
     for (let g = 0; g < numGroups; g++) {
       const nd = permDayMap[cur[g]];
+      if (hasAllowedMask && !allowedMask[g * numDays + nd]) return false;
       permCand[g] = nd;
       if (nd !== cur[g]) anyMoved = true;
     }
@@ -741,6 +869,23 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   }
 
   function buildDayShiftMap(d1, d2) {
+    if (slotsPerDay === 2) {
+      for (let s = 0; s < numDays; s++) permDayMap[s] = s;
+      permDayMap[d1 * 2] = d2 * 2;
+      permDayMap[d1 * 2 + 1] = d2 * 2 + 1;
+      if (d1 < d2) {
+        for (let d = d1 + 1; d <= d2; d++) {
+          permDayMap[d * 2] = (d - 1) * 2;
+          permDayMap[d * 2 + 1] = (d - 1) * 2 + 1;
+        }
+      } else {
+        for (let d = d2; d < d1; d++) {
+          permDayMap[d * 2] = (d + 1) * 2;
+          permDayMap[d * 2 + 1] = (d + 1) * 2 + 1;
+        }
+      }
+      return;
+    }
     for (let d = 0; d < numDays; d++) permDayMap[d] = d;
     permDayMap[d1] = d2;
     if (d1 < d2) {
@@ -751,6 +896,15 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   }
 
   function buildDay2OptMap(d1, d2) {
+    if (slotsPerDay === 2) {
+      for (let s = 0; s < numDays; s++) permDayMap[s] = s;
+      for (let d = d1; d <= d2; d++) {
+        const nd = d1 + d2 - d;
+        permDayMap[d * 2] = nd * 2;
+        permDayMap[d * 2 + 1] = nd * 2 + 1;
+      }
+      return;
+    }
     for (let d = 0; d < numDays; d++) permDayMap[d] = d;
     for (let d = d1; d <= d2; d++) permDayMap[d] = d1 + d2 - d;
   }
@@ -758,15 +912,14 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   // Full Day-Order Local Polish: Swap + Shift + 2-opt Reversal (crucial for dense graphs >50%)
   function greedyDayOrderPolish() {
     greedyDaySwaps();
-    if (numDays < 3 || isExpired()) return;
+    if (numCalDays < 3 || isExpired()) return;
     let improved = true;
     let passes = 0;
     while (improved && passes < 4 && !isExpired()) {
       improved = false;
       passes++;
-      // Try all Day-Shift / Insert moves
-      for (let d1 = 0; d1 < numDays && !isExpired(); d1++) {
-        for (let d2 = 0; d2 < numDays; d2++) {
+      for (let d1 = 0; d1 < numCalDays && !isExpired(); d1++) {
+        for (let d2 = 0; d2 < numCalDays; d2++) {
           if ((d2 & 3) === 0 && isExpired()) return;
           if (Math.abs(d1 - d2) < 2) continue;
           buildDayShiftMap(d1, d2);
@@ -775,9 +928,8 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
           }
         }
       }
-      // Try all 2-opt Day Segment Reversals
-      for (let d1 = 0; d1 < numDays - 2 && !isExpired(); d1++) {
-        for (let d2 = d1 + 2; d2 < numDays; d2++) {
+      for (let d1 = 0; d1 < numCalDays - 2 && !isExpired(); d1++) {
+        for (let d2 = d1 + 2; d2 < numCalDays; d2++) {
           if ((d2 & 3) === 0 && isExpired()) return;
           buildDay2OptMap(d1, d2);
           if (evalAndMaybeApplyDayPerm(function (dObj, dH3) { return (dH3 < 0) || (dH3 === 0 && dObj < 0); }, 'day2Opt')) {
@@ -892,6 +1044,11 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       rLoads[d] += groupStudentCount[g];
       const cNbs = confAdjT[g];
       for (let k = 0; k < cNbs.length; k++) rConf[cNbs[k] * numDays + d]++;
+      if (slotsPerDay === 2) {
+        const sib = d ^ 1;
+        const sdNbs = sameDayAdjT[g];
+        for (let k = 0; k < sdNbs.length; k++) rConf[sdNbs[k] * numDays + sib]++;
+      }
     }
 
     function repairWithStrategy(useRegret2) {
@@ -917,6 +1074,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
           let c1 = 1e18, c2 = 1e18, d1 = -1;
 
           for (let d = 0; d < numDays; d++) {
+            if (hasAllowedMask && !allowedMask[g * numDays + d]) continue;
             if (conf[g * numDays + d] > 0) continue;
             if (maxCap > 0 && loads[d] + gStud > maxCap) continue;
             validDays++;
@@ -964,6 +1122,11 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
         loads[pickBestD] += groupStudentCount[g];
         const cNbs = confAdjT[g];
         for (let k = 0; k < cNbs.length; k++) conf[cNbs[k] * numDays + pickBestD]++;
+        if (slotsPerDay === 2) {
+          const sib = pickBestD ^ 1;
+          const sdNbs = sameDayAdjT[g];
+          for (let k = 0; k < sdNbs.length; k++) conf[sdNbs[k] * numDays + sib]++;
+        }
       }
       return a;
     }
@@ -1067,6 +1230,11 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       loads[d] += groupStudentCount[g];
       const nbs = confAdjT[g];
       for (let k = 0; k < nbs.length; k++) conf[nbs[k] * numDays + d]++;
+      if (slotsPerDay === 2) {
+        const sib = d ^ 1;
+        const sdNbs = sameDayAdjT[g];
+        for (let k = 0; k < sdNbs.length; k++) conf[sdNbs[k] * numDays + sib]++;
+      }
     }
     const diff = [];
     for (let g = 0; g < numGroups; g++) {
@@ -1084,6 +1252,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       for (let i = 0; i < diff.length; i++) {
         const g = diff[i];
         const td = targetAssign[g];
+        if (hasAllowedMask && !allowedMask[g * numDays + td]) continue;
         if (conf[g * numDays + td] > 0) continue;
         if (maxCap > 0 && loads[td] + groupStudentCount[g] > maxCap) continue;
         const pInc = penIncT[g];
@@ -1111,6 +1280,15 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
         const off = nbs[k] * numDays;
         conf[off + oldD]--;
         conf[off + newD]++;
+      }
+      if (slotsPerDay === 2) {
+        const sdNbs = sameDayAdjT[g];
+        const oSib = oldD ^ 1, nSib = newD ^ 1;
+        for (let k = 0; k < sdNbs.length; k++) {
+          const off = sdNbs[k] * numDays;
+          conf[off + oSib]--;
+          conf[off + nSib]++;
+        }
       }
       if (step >= 1 && step < maxSteps - 1) {
         const ev = evalFull(a, activeC3Mode);
@@ -1150,7 +1328,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
         const affLen = aff.length;
         let bestD = -1, bestDObj = 0, bestDH3 = 0;
         for (let newD = 0; newD < numDays; newD++) {
-          if (newD === oldD || dayConf[g * numDays + newD] > 0) continue;
+          if (newD === oldD || (hasAllowedMask && !allowedMask[g * numDays + newD]) || dayConf[g * numDays + newD] > 0) continue;
           if (maxCap > 0 && dayLoads[newD] + gStud > maxCap) continue;
           let dObj = 0;
           for (let k = 0; k < pInc.length; k++) {
@@ -1181,6 +1359,15 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
             const nbOff = cNbs[k] * numDays;
             dayConf[nbOff + oldD]--;
             dayConf[nbOff + bestD]++;
+          }
+          if (slotsPerDay === 2) {
+            const sdNbs = sameDayAdjT[g];
+            const oSib = oldD ^ 1, bSib = bestD ^ 1;
+            for (let k = 0; k < sdNbs.length; k++) {
+              const nbOff = sdNbs[k] * numDays;
+              dayConf[nbOff + oSib]--;
+              dayConf[nbOff + bSib]++;
+            }
           }
           for (let k = 0; k < affLen; k++) {
             const s = aff[k];
@@ -1280,7 +1467,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
         const g = (rng() * numGroups) | 0;
         const oldD = cur[g];
         const newD = (rng() * numDays) | 0;
-        if (newD === oldD || dayConf[g * numDays + newD] > 0) continue;
+        if (newD === oldD || (hasAllowedMask && !allowedMask[g * numDays + newD]) || dayConf[g * numDays + newD] > 0) continue;
         const gStud = groupStudentCount[g];
         if (maxCap > 0 && dayLoads[newD] + gStud > maxCap) continue;
         inst.operators.single.feasible++;
@@ -1322,6 +1509,15 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
             dayConf[nbOff + oldD]--;
             dayConf[nbOff + newD]++;
           }
+          if (slotsPerDay === 2) {
+            const sdNbs = sameDayAdjT[g];
+            const oSib = oldD ^ 1, nSib = newD ^ 1;
+            for (let k = 0; k < sdNbs.length; k++) {
+              const nbOff = sdNbs[k] * numDays;
+              dayConf[nbOff + oSib]--;
+              dayConf[nbOff + nSib]++;
+            }
+          }
           for (let k = 0; k < affLen; k++) {
             const s = aff[k];
             const r = studentCost(s, cur, activeC3Mode);
@@ -1342,6 +1538,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
         if (g1 === g2) continue;
         const d1 = cur[g1], d2 = cur[g2];
         if (d1 === d2) continue;
+        if (hasAllowedMask && (!allowedMask[g1 * numDays + d2] || !allowedMask[g2 * numDays + d1])) continue;
         const isConf12 = confMatrix[g1 * numGroups + g2];
         if (dayConf[g1 * numDays + d2] !== isConf12) continue;
         if (dayConf[g2 * numDays + d1] !== isConf12) continue;
@@ -1421,6 +1618,20 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
             dayConf[off + d2]--;
             dayConf[off + d1]++;
           }
+          if (slotsPerDay === 2) {
+            const sd1 = sameDayAdjT[g1], sd2 = sameDayAdjT[g2];
+            const s1b = d1 ^ 1, s2b = d2 ^ 1;
+            for (let k = 0; k < sd1.length; k++) {
+              const off = sd1[k] * numDays;
+              dayConf[off + s1b]--;
+              dayConf[off + s2b]++;
+            }
+            for (let k = 0; k < sd2.length; k++) {
+              const off = sd2[k] * numDays;
+              dayConf[off + s2b]--;
+              dayConf[off + s1b]++;
+            }
+          }
           for (let k = 0; k < aff1.length; k++) {
             const s = aff1[k];
             const r = studentCost(s, cur, activeC3Mode);
@@ -1467,6 +1678,30 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
           }
         }
         if (qTail <= 1 || qTail === numGroups) continue;
+        if (slotsPerDay === 2) {
+          let sdBad = false;
+          for (let i = 0; i < qTail && !sdBad; i++) {
+            const u = kempeQueue[i];
+            const targetS = (cur[u] === d1) ? d2 : d1;
+            const targetSib = targetS ^ 1;
+            const sdNbs = sameDayAdjT[u];
+            for (let k = 0; k < sdNbs.length; k++) {
+              const v = sdNbs[k];
+              const vAfter = (kempeVisited[v] === kempeStamp) ? ((cur[v] === d1) ? d2 : d1) : cur[v];
+              if (vAfter === targetSib) { sdBad = true; break; }
+            }
+          }
+          if (sdBad) continue;
+        }
+        if (hasAllowedMask) {
+          let kempeBad = false;
+          for (let i = 0; i < qTail; i++) {
+            const u = kempeQueue[i];
+            const nd = (cur[u] === d1) ? d2 : d1;
+            if (!allowedMask[u * numDays + nd]) { kempeBad = true; break; }
+          }
+          if (kempeBad) continue;
+        }
         if (maxCap > 0 && (dayLoads[d1] + loadDeltaD1 > maxCap || dayLoads[d2] + loadDeltaD2 > maxCap)) continue;
         inst.operators.kempe.feasible++;
 
@@ -1522,6 +1757,15 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
               dayConf[off + oldDu]--;
               dayConf[off + newDu]++;
             }
+            if (slotsPerDay === 2) {
+              const sdNbs = sameDayAdjT[u];
+              const oSib = oldDu ^ 1, nSib = newDu ^ 1;
+              for (let k = 0; k < sdNbs.length; k++) {
+                const off = sdNbs[k] * numDays;
+                dayConf[off + oSib]--;
+                dayConf[off + nSib]++;
+              }
+            }
           }
           for (let i = 0; i < qTail; i++) {
             const aff = groupToStudentsT[kempeQueue[i]];
@@ -1543,21 +1787,30 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       } else if (op < p3) {
         // Op 4: Differential Full-Day Swap
         inst.operators.daySwap.tried++;
-        const d1 = (rng() * numDays) | 0;
-        const d2 = (rng() * numDays) | 0;
+        const d1 = (rng() * numCalDays) | 0;
+        const d2 = (rng() * numCalDays) | 0;
         if (d1 === d2) continue;
         inst.operators.daySwap.feasible++;
-        const accepted = evalAndMaybeApplyDaySwap(d1, d2, function (dObj, dH3) {
-          const delta = dH3 * hardWeight + dObj;
-          return delta <= 0 || rng() < Math.exp(-delta / Math.max(0.5, temp));
-        }, 'daySwap');
+        let accepted = false;
+        if (slotsPerDay === 2) {
+          buildCalDaySwapMap(d1, d2);
+          accepted = evalAndMaybeApplyDayPerm(function (dObj, dH3) {
+            const delta = dH3 * hardWeight + dObj;
+            return delta <= 0 || rng() < Math.exp(-delta / Math.max(0.5, temp));
+          }, 'daySwap');
+        } else {
+          accepted = evalAndMaybeApplyDaySwap(d1, d2, function (dObj, dH3) {
+            const delta = dH3 * hardWeight + dObj;
+            return delta <= 0 || rng() < Math.exp(-delta / Math.max(0.5, temp));
+          }, 'daySwap');
+        }
         if (accepted) inst.operators.daySwap.accepted++;
       } else if (op < p4) {
         // Op 5: Day-Insert / Shift (move day d1 to position d2)
         inst.operators.dayShift.tried++;
-        if (numDays < 3) continue;
-        const d1 = (rng() * numDays) | 0;
-        const d2 = (rng() * numDays) | 0;
+        if (numCalDays < 3) continue;
+        const d1 = (rng() * numCalDays) | 0;
+        const d2 = (rng() * numCalDays) | 0;
         if (Math.abs(d1 - d2) < 2) continue;
         inst.operators.dayShift.feasible++;
         buildDayShiftMap(d1, d2);
@@ -1569,9 +1822,9 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
       } else {
         // Op 6: 2-Opt Day Segment Reversal (reverse order of days d1..d2)
         inst.operators.day2Opt.tried++;
-        if (numDays < 3) continue;
-        let d1 = (rng() * numDays) | 0;
-        let d2 = (rng() * numDays) | 0;
+        if (numCalDays < 3) continue;
+        let d1 = (rng() * numCalDays) | 0;
+        let d2 = (rng() * numCalDays) | 0;
         if (d1 > d2) { const tmp = d1; d1 = d2; d2 = tmp; }
         if (d2 - d1 < 2) continue;
         inst.operators.day2Opt.feasible++;

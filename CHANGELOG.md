@@ -1,5 +1,152 @@
 # Changelog — Smart Scheduler (المُجدول)
 
+## [3.2.1] — 2026-12-01
+
+### Hotfix
+- **Excluded Student Counts from Excel & PDF Exports (`js/app.js`):** Updated both Compare and Generate page Excel (`exportScheduleXlsx`) and Print/PDF (`printPrettySchedule`) export actions so student counts are never included in exported official timetables (while remaining visible in the interactive web editor).
+
+## [3.2.0] — 2026-12-01
+
+### New Feature: Interactive Manual Schedule Builder from Scratch
+- **Create Manual Schedule from Scratch (`index.html`, `js/app.js`):** Added a **➕ Create Manual Schedule from Scratch** button in the Evaluate & Compare tab. It creates a blank schedule pre-populated with your eligible calendar dates and places all written courses in the interactive **Unscheduled (No Date)** tray at the bottom.
+- **Click-to-Highlight Safe Days & Drag-to-Schedule (`js/app.js`):** Clicking any unscheduled course highlights safe days in **green** and conflicting days in **red**, allowing you to build a conflict-free schedule visually by dragging courses onto safe days (in either 1-period or 2-period mode).
+- **1-Click & Drag-to-Unschedule (`js/app.js`, `style.css`):**
+  - Added a compact **`×`** button on every scheduled course pill in the Compare/Evaluate table to remove its date and return it to the Unscheduled tray immediately (with full Undo/Redo).
+  - Turned the bottom **Unscheduled (بدون تاريخ)** row into an always-available drop zone (with full 2-period `colspan` support), so you can also drag any scheduled course back down to unschedule it.
+
+## [3.1.4] — 2026-12-01
+
+### Hotfix
+- **Fixed Dragging a Day onto Itself Creating a Fake `DAY:YYYY-MM-DD` Course (`js/app.js`):** Guarded both Compare and Generate `ondrop` handlers so day-drag operations always `return` immediately (even when dropped back on the same day) and course drops strictly require a valid `COURSE:` transfer payload.
+
+## [3.1.3] — 2026-12-01
+
+### UI Consistency & Compare Page Upgrades
+- **Collapsible Visual Comparison (`js/app.js`, `style.css`):** Converted the side-by-side visual comparison box on the Compare page into a collapsible `<details>` panel (remembering open/collapsed state across edits).
+- **Unified Toolbar Placement Across Compare & Generate (`js/app.js`):** Moved **Undo**, **Redo**, and **Reset to Original** on the Compare page into the unified `.edit-toolbar` directly above the schedule table—matching the Generate page layout.
+- **Unified Manual Edit Box Placement (`js/app.js`):** Moved the manual date-editing and day-swap/move box on the Compare page to directly below the schedule table—matching the Generate page layout.
+- **Print / PDF Export on Compare Page (`js/app.js`):** Added a **🖨️ Print / PDF** button alongside **📊 Export Excel** on the Compare page supporting both 1-period and 2-period schedules.
+
+## [3.1.2] — 2026-11-30
+
+### Student Pressure Calibration & Visual Clarity
+- **Prep-Aware Student Pressure Score (`js/core.js`):** Reduced the realistic student pressure score for same-day double exams when adequate study days are provided (or on the student's first exam): **30 pts** for Easy+Easy (down from 60) and **45 pts** for Easy+Medium (down from 90). Full `60 / 90` pressure still applies when paired with a study-gap shortfall or consecutive streak. Solver steering weights (`500/750`, `250/400`, `100/150`) remain unchanged.
+- **3-Color Traffic-Light Status in Student Modal (`js/app.js`, `style.css`):**
+  - **Green:** Single exam with adequate study time.
+  - **Orange (Amber):** Two exams on the same day with adequate study time (with `2 Exams Same Day ⚠️` notice).
+  - **Red:** Actual pressure (consecutive exam streak, study-gap shortfall, or under-prepared double-exam day).
+
+## [3.1.1] — 2026-11-30
+
+### UI & Editing Polish
+- **Fixed "Merge to 1 Period" Column Removal (`js/app.js`):** Period mode during manual editing now strictly follows the schedule's own slots (`scheduleHasPeriods()`), so clicking **Merge to 1 Period** immediately removes the Period 2 column even if the Two-Period checkbox is checked.
+- **Smart Auto-Split When Converting 1-Period → 2-Period (`js/app.js`):** Clicking **Enable 2-Period Editing** on a 1-period schedule now automatically detects any same-day conflicting courses and moves them into Period 2.
+- **Dedicated Middle Swap Column (`⇄`) (`js/app.js`, `style.css`):** Moved the Period 1 ⇄ Period 2 swap button into a clean narrow column directly on the divider between Period 1 and Period 2.
+- **Cleaner Period Labels (`index.html`, `js/app.js`):** Removed "Morning / Afternoon" (صباحي / مسائي) suffixes, keeping simply **Period 1** and **Period 2** (الفترة الأولى / الفترة الثانية).
+- **Accurate Green/Red Coloring in Student Modal (`js/app.js`):** Same-day double exams that satisfy their combined study-day target now display in **green** (indicating adequate preparation) while retaining the `2 Exams Same Day ⚠️` notice; they turn **red** only when there is an actual study-gap shortfall or consecutive exam streak.
+
+## [3.1.0] — 2026-11-30
+
+### Smart Two-Period Modeling & Interactive Editing
+- **Combined Study-Time Rule (`Easy + Easy = Hard (3d)`, `Easy + Medium = Hard + 1 (4d)`) (`js/core.js`, `js/solver_worker_node.js`, `js/solver_client.js`):**
+  - When a student has two exams on the same day in two-period mode, the engine and evaluator now treat that day's preparation requirement as a **Hard** exam (`3` study days for Easy+Easy, `4` study days for Easy+Medium) with 100% parity between solver and evaluator and zero overhead in 1-period mode.
+- **Decoupled Student Pressure Ranking + Flexible `100 / 150` Policy (`js/core.js`, `index.html`, `js/app.js`):**
+  - Separated solver steering penalties (`500/750`, `250/400`, or `100/150`) from realistic student discomfort (`60` / `90` pts) in the "Most Pressured Students" ranking so a relaxed student with one Easy+Easy day no longer outranks a student suffering 3+ consecutive streaks.
+  - Added **Flexible (`100 / 150 pts`)** as a 3rd selectable policy under Two-Period Mode.
+- **Interactive Period Swap (`⇄`) per Day (`js/app.js`, `style.css`):** One-click `⇄` button on every day row in two-period mode to swap Period 1 and Period 2 instantly (with full Undo/Redo).
+- **Convert 1-Period ⇄ 2-Period During Manual Editing + Auto-Consolidate (`js/app.js`, `js/solver_client.js`):**
+  - Added **🕒 Enable 2-Period Editing** / **📅 Merge to 1 Period** toggle directly in both the Generated Schedule and Compare/Evaluate toolbars.
+  - Added **🧹 Auto-Consolidate Periods** button to pack non-conflicting Period 2 courses back into Period 1 after manual edits.
+- **Smart Two-Period Conflict Highlighting (`js/app.js`, `style.css`):** Clicking a course in two-period mode now highlights forbidden slots in **red**, allowed opposite-period slots in **amber**, and safe slots in **green**.
+
+## [3.0.3] — 2026-11-30
+
+### Two-Period Polish & Cost Optimization
+- **Automatic Period Consolidation (`js/solver_client.js`):** Added a zero-overhead `consolidatePeriods()` post-pass that packs all non-conflicting courses into **Period 1** whenever hall capacity (`maxStudentsPerDay`) permits—so **Period 2 is never opened unnecessarily**, minimizing proctoring and operational costs without affecting objective scores or student gaps.
+- **Red Pressure Highlighting for Same-Day Double Exams (`js/app.js`):** In the student visual timetable modal, days where a student has two exams on the same day are now clearly flagged in red (`badge-red` / `pressured-day` / `فترتين نفس اليوم ⚠️`) even if study days preceded that date.
+
+## [3.0.2] — 2026-11-30
+
+### Enhancement: Configurable Two-Period Penalty Policy
+- **Selectable Same-Day Double-Exam Policy (`index.html`, `js/core.js`, `js/solver_client.js`, `js/app.js`):**
+  - Added a **Same-Day Double-Exam Penalty Policy** selector under Two-Period Mode (Advanced Mode) with clear inline guidance:
+    - **Emergency Exit Only (`500 / 750 pts` — Default):** Avoids placing two exams for the same student on the same day unless genuinely forced by a compressed timeframe.
+    - **Balanced Trade-off (`250 / 400 pts`):** Permits Easy+Easy (or Easy+Medium if enabled) when it significantly relieves 7–10+ other students from difficult consecutive streaks.
+  - Persisted automatically in App Preferences.
+
+## [3.0.1] — 2026-11-30
+
+### Bug Fixes & Calibration
+- **Moved Two-Period Mode to Advanced Mode Only (`index.html`):** Wrapped the two-period days toggle inside `.adv-only` so Simple Mode stays clean and uncluttered.
+- **Fixed Most-Pressured Students Ranking (`js/core.js`, `js/app.js`):**
+  - `Core.evaluateSchedule()` now computes each student's exact `student_penalty` and `same_day_double_pairs` and sorts all students by `(3+ consecutive days, student_penalty desc, same_day_double_pairs desc, consecutive_exam_pairs desc)`.
+  - Added a **Pressure Score (نقاط الضغط)** column and a **2 Exams/Day ⚠️** badge directly in the student table.
+- **Show More / Show All Pagination for Pressured Students (`js/app.js`):** Added **Show More (+30)**, **Show All**, and **Collapse to Top 20** buttons beneath the pressured students table so you can browse all students ordered by pressure.
+- **Stronger Same-Day Double-Exam Penalty Calibration (`js/core.js`):** Raised the same-day two-period penalty from `100 / 120` to **`500` (Easy+Easy)** and **`750` (Easy+Medium)** per student (automatically synchronized with the solver via `Core.sameDayPairPolicy`), preventing the engine from scheduling conflicting courses on the same day unless genuinely forced by a compressed timeframe.
+
+## [3.0.0] — 2026-11-30
+
+### Major Feature: Two-Period Days (Morning / Afternoon)
+- **Full Two-Period Engine (`js/core.js`, `js/solver_client.js`, `js/solver_worker_node.js`, `js/solver_worker_code.js`):**
+  - Optional **Two-Period Days** toggle (off by default — 0% impact on single-period mode).
+  - Enforces strict hard conflicts within the same day & same period.
+  - Allows **Easy + Easy** exams on the same day in separate periods only when needed, with a heavy penalty (`100 pts/student`).
+  - Optional sub-toggle (off by default) to also permit **Easy + Medium** in separate periods (`120 pts/student`); **Hard** exams are never paired with another exam for the same student on the same day.
+  - Evaluates **Max Students capacity per period** independently when two-period mode is active.
+- **Two-Period UI, Drag & Drop, Print & Excel (`js/app.js`, `js/importers.js`, `index.html`, `style.css`):**
+  - Separate **Period 1 (Morning)** and **Period 2 (Afternoon)** columns with drag-and-drop between days and periods, plus full-day swap preserving periods.
+  - Automatic **Period** column in Excel export, Print/PDF, and schedule file re-import / Warm-Start.
+
+### Quality-of-Life Improvements
+- **Delete Empty Added Days (`js/app.js`, `style.css`):** Manually added empty days now display a `×` button to remove them instantly if added by mistake.
+- **Auto-Hide Extra Rest Days in Fixed Range Mode (`js/app.js`, `index.html`):** The "Extra Rest Days" field now hides automatically when **Fixed Date Range** is selected.
+- **Honest Seed Tooltip (`index.html`, `js/app.js`):** Clarified that Seed sets the initial random starting point for time-bounded search, while Compare/Excel preserves an exact schedule 100%.
+
+## [2.4.2] — 2026-11-30
+
+### Bug Fixes & UX Upgrades
+- **Fixed Live Progress KPI Layout (`js/app.js`, `style.css`):** Replaced cramped inline live-stat spans with stacked KPI cards (`.ls-card`) so values like `48.8%`, `22,074,000`, and `-1 نقطة` never overflow or flip direction in RTL.
+- **Strict Wall-Clock Timer Enforcement & 1–4 Alternatives Cap (`js/solver_client.js`, `index.html`, `js/app.js`):**
+  - Capped alternative schedules to `1–4` (matching max 4 concurrent workers) so no queued 5th worker overruns the timer.
+  - Added a strict global wall-clock deadline and hard watchdog timer in `solver_client.js` (with automatic batch budget splitting when `parallelWorkers < maxSolutions`), guaranteeing every time-limited search stops right when the timer ends.
+- **Full-Day Drag & Drop (`js/app.js`, `style.css`):** Added a drag grip (`⋮⋮`) on every day row in both the Generated Schedule and Compare/Evaluate tables—drag any day onto another day to swap all courses between the two days instantly.
+- **Blind Mode Toggle for Student Names & Honest Search UI (`js/app.js`):** Added a `🔒 Show & Search Student Names` toggle (off by default to prevent bias) that only appears when imported data contains student names. When names are absent or hidden, search labels strictly refer to Student ID only.
+- **Click-to-Highlight Conflicts (`js/app.js`):** Switched conflict highlighting from hover (which felt distracting) to click-to-toggle—click any course pill to highlight conflicting courses (red) and safe days (green); click again or outside to clear.
+- **Interactive Holiday Range Selection on Visual Calendar (`js/app.js`, `style.css`):** Click any day on the visual calendar to toggle it as a holiday, or click-and-drag (or Shift+Click) across days to add/remove an entire holiday range directly on the calendar.
+
+## [2.4.1] — 2026-11-30
+
+### Critical Hotfix & UI Polish
+- **Fixed Stop Button Crash (`js/core.js`, `js/solver_client.js`):** Fixed a `ReferenceError` (`opts` instead of `options`) inside `Core.evaluateSchedule()` that caused `finalizeAll()` to abort right after workers stopped, leaving the Stop button frozen. Also wrapped `finalizeAll()` in `try/catch` so errors are always surfaced cleanly to the UI.
+- **Immediate Conflict & Holiday Validation on Course Day Pinning (`js/app.js`, `index.html`):** Attempting to pin two conflicting courses to the exact same date (or pinning a course onto a holiday/off-day) is now blocked immediately with a clear inline error message.
+- **Prevented Browser Form-Autofill Shift on Course Difficulties (`js/app.js`):** Added `autocomplete="off"` to dynamically rendered course difficulty/exam/target controls in `renderCourses()`.
+- **Persistent "Last Gain" Stat & Zero-Jitter Live Progress (`js/app.js`, `style.css`):** Added a permanent **Last Gain (آخر تحسّن)** card to the live progress stats, formatted elapsed/percentage numbers with fixed decimals (`.toFixed(1)`), and switched `.live-stats` to a fixed CSS grid with `tabular-nums` so numbers never shift horizontally during search.
+
+## [2.4.0] — 2026-11-30
+
+### Bug Fixes & Engine Usability
+- **Re-clickable Force Stop Button (`js/app.js`, `js/solver_client.js`):** If workers do not settle within 1 second of clicking Stop, the Stop button automatically re-enables as **Force Stop Now**, allowing an immediate forced delivery of the best found schedules.
+- **Fixed Unlimited Search Plateau Toggle Sync (`js/app.js`):** `applyAppPrefs()` now invokes `syncUnlimitedTimeUI()`, ensuring the plateau auto-stop controls always appear immediately when Unlimited Search is restored as enabled.
+- **Fixed Calendar Mode Session Persistence (`js/app.js`):** `persistActiveSession()` and `restoreActiveSession()` now save and restore `calMode` (`auto` vs `fixed`), preventing fixed date ranges from reverting to auto end date after refresh.
+- **Parallel Workers Always Active & True Alternative Diversity (`js/solver_client.js`, `index.html`):**
+  - Default `parallelWorkers` raised to `4`, and all concurrent workers now run in parallel even when requesting `1` schedule (with cooperative elite sharing) to reach better solutions faster.
+  - When requesting `2–5` alternative schedules, elite sharing is automatically disabled so each worker explores independently and produces genuinely diverse alternatives.
+
+### New Features (Zero Engine Overhead)
+- **Conflict Hover Highlighting (`js/app.js`, `style.css`):** Hovering over any course pill in the schedule editor or comparison table instantly highlights all conflicting courses in red, conflicting days in red tint, and conflict-free days in green tint.
+- **Add Day Inline During Manual Editing (`js/app.js`, `style.css`):** Added an inline date picker and **➕ Add Day** button directly in both the Generated Schedule editor and Compare/Evaluate editor.
+- **Student Names Support (`js/importers.js`, `js/app.js`):** Automatically captures student names from Ibn Al-Haitham card files and optional Excel/CSV columns, enabling search by student name or ID and displaying the student's name in tables and the visual timetable modal.
+- **Course-Specific Day Constraints (`js/core.js`, `js/solver_client.js`, `js/solver_worker_node.js`, `index.html`, `js/app.js`):** Pin any course to a specific exam date or restrict it to a date range (from–to), enforced via a zero-overhead `allowedDayMask` in the solver with upfront infeasibility checks and full `Core.evaluateSchedule()` validation.
+
+## [2.3.6] — 2026-11-30
+
+### Bug Fix (Stop Button with Queued Workers & Global-Best Autosave)
+- **Fixed Stop Button Ignoring Queued Workers (`js/solver_client.js`):**
+  - Previously, when requested solutions exceeded concurrent workers (e.g., 5 solutions with 4 concurrent workers), clicking **Stop** stopped only the currently running batch and then launched the queued worker(s) while the Stop button remained disabled.
+  - Added a `userStopRequested` guard that immediately cancels all queued workers and finalizes with the best schedules collected from the active workers.
+- **Protected Browser Auto-Save Against Worse Workers (`js/solver_client.js`):**
+  - `saveBrowserAutosave()` now only writes to `localStorage` when a worker achieves a new global best across all workers, preventing a slower/newer worker from overwriting a better autosaved schedule.
+
 ## [2.3.5] — 2026-11-28
 
 ### Bug Fix (Explore Alternative Span — Try 1 Day Less / More)

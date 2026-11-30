@@ -3,6 +3,9 @@
 
   var activeWorkers = [];
   var activeWorkerUrl = null;
+  var userStopRequested = false;
+  var globalWatchdogTimer = null;
+  var globalForceTimer = null;
   var AUTOSAVE_STORAGE_KEY = 'smart_scheduler_autosave_v2';
 
   function isEnUI() {
@@ -17,6 +20,9 @@
       try { activeWorkers[i].worker.terminate(); } catch (_) {}
     }
     activeWorkers = [];
+    userStopRequested = false;
+    if (globalWatchdogTimer) { clearTimeout(globalWatchdogTimer); globalWatchdogTimer = null; }
+    if (globalForceTimer) { clearTimeout(globalForceTimer); globalForceTimer = null; }
     if (activeWorkerUrl) {
       try { URL.revokeObjectURL(activeWorkerUrl); } catch (_) {}
       activeWorkerUrl = null;
@@ -123,6 +129,11 @@
     var cTargets = Core.normalizeCourseTargets(params.course_targets);
     var manualOverrides = params.manual_overrides || [];
     var titaniumLinks = params.titanium_links || [];
+    var courseDateConstraints = Array.isArray(params.course_date_constraints) ? params.course_date_constraints : [];
+    var twoPeriodMode = !!params.two_period_mode;
+    var allowEasyMediumSameDay = !!(twoPeriodMode && params.allow_easy_medium_same_day);
+    var twoPeriodPenaltyMode = (params.two_period_penalty_mode === 'balanced' || params.two_period_penalty_mode === 'flexible') ? params.two_period_penalty_mode : 'emergency';
+    var slotsPerDay = twoPeriodMode ? 2 : 1;
     var timeLimitSec = (params.time_limit_seconds === null || params.time_limit_seconds === undefined || params.time_limit_seconds <= 0)
       ? null : Math.max(1, Number(params.time_limit_seconds));
     var c3Mode = params.consecutive_3_mode || 'hard';
@@ -130,7 +141,7 @@
     var extraSpanDays = Math.max(0, Math.min(30, Number(params.extra_span_days) || 0));
     var maxCap = (params.max_students_per_day && Number(params.max_students_per_day) > 0) ? Math.floor(Number(params.max_students_per_day)) : null;
     var initialSchedule = params.initial_schedule || null;
-    var maxSolutions = Math.max(1, Math.min(5, Math.floor(Number(params.max_solutions) || 1)));
+    var maxSolutions = Math.max(1, Math.min(4, Math.floor(Number(params.max_solutions) || 1)));
     var baseSeed = (params.seed !== undefined && params.seed !== null && params.seed !== '')
       ? (Number(params.seed) >>> 0)
       : ((Date.now() ^ Math.floor(Math.random() * 0xFFFFFFFF)) >>> 0);
@@ -246,6 +257,9 @@
       }
     }
 
+    var groupIsEasy = groups.map(function (grp) {
+      return grp.every(function (c) { return String(difficulties[c] || 'medium').toLowerCase() === 'easy'; }) ? 1 : 0;
+    });
     var groupTarget = groups.map(function (grp) {
       var bestT = 0;
       grp.forEach(function (c) {
@@ -258,6 +272,8 @@
     // 1. Hard conflict edges strictly from ovRes.finalPairs (respecting manual add/remove overrides)
     var confEdgeSet = new Set();
     var confEdges = [];
+    var sameDayEdgeSet = new Set();
+    var sameDayEdges = [];
     var adjList = groups.map(function () { return []; });
     ovRes.finalPairs.forEach(function (p) {
       var a = p[0], b = p[1];
@@ -273,14 +289,21 @@
             adjList[e0].push(e1);
             adjList[e1].push(e0);
           }
+          if (twoPeriodMode && !sameDayEdgeSet.has(k)) {
+            var pol = Core.sameDayPairPolicy(difficulties[a], difficulties[b], allowEasyMediumSameDay, twoPeriodPenaltyMode);
+            if (!pol.allowed) {
+              sameDayEdgeSet.add(k);
+              sameDayEdges.push([e0, e1]);
+            }
+          }
         }
       }
     });
 
-    // Proven clique check
+    // Proven clique check (accounts for 2 slots/day when twoPeriodMode is enabled)
     var numGroups = groups.length;
     var cliqueSize = findProvenCliqueSize(numGroups, adjList);
-    if (cliqueSize > availDates.length) {
+    if (cliqueSize > availDates.length * slotsPerDay) {
       return {
         earlyResult: {
           status: 'INFEASIBLE',
@@ -318,12 +341,16 @@
           var k = e0 + ',' + e1;
           var rec = penMap[k];
           if (!rec) {
-            rec = [e0, e1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            rec = [e0, e1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
             penMap[k] = rec;
           }
           for (var gGap = 0; gGap <= 6; gGap++) {
             rec[2 + gGap] += Core.pairGapPenalty(gGap, tFwd);
             rec[9 + gGap] += Core.pairGapPenalty(gGap, tRev);
+          }
+          if (twoPeriodMode) {
+            var sdPol = Core.sameDayPairPolicy(difficulties[c1], difficulties[c2], allowEasyMediumSameDay, twoPeriodPenaltyMode);
+            if (sdPol.allowed) rec[16] += sdPol.penalty;
           }
         }
       }
@@ -335,15 +362,17 @@
     var spanStatus = 'FIXED_RANGE';
     var minSpanFound = null;
     if (mode === 'auto') {
-      minSpanFound = findMinSpanDSATUR(numGroups, adjList, groupStudentCount, maxCap || 0, availDates.length);
+      var minSlotsFound = findMinSpanDSATUR(numGroups, adjList, groupStudentCount, maxCap || 0, availDates.length * slotsPerDay);
+      minSpanFound = twoPeriodMode ? Math.ceil(minSlotsFound / 2) : minSlotsFound;
       activeNumDays = Math.min(availDates.length, minSpanFound + extraSpanDays);
-      spanStatus = (minSpanFound === cliqueSize && extraSpanDays === 0) ? 'PROVEN_MIN_SPAN' : 'HEURISTIC_MIN_SPAN';
+      spanStatus = (!twoPeriodMode && minSpanFound === cliqueSize && extraSpanDays === 0) ? 'PROVEN_MIN_SPAN' : 'HEURISTIC_MIN_SPAN';
       if (initialSchedule) {
         var availIdx = {};
         availDates.forEach(function (d, idx) { availIdx[d] = idx; });
         var maxInit = -1;
         writtenCourses.forEach(function (c) {
-          var iso = initialSchedule[c];
+          var rawIso = initialSchedule[c];
+          var iso = rawIso ? String(rawIso).split('|')[0] : null;
           if (iso && availIdx[iso] !== undefined && availIdx[iso] > maxInit) maxInit = availIdx[iso];
         });
         if (maxInit >= activeNumDays) activeNumDays = maxInit + 1;
@@ -354,19 +383,119 @@
     var activeDates = availDates.slice(0, activeNumDays);
     var activeOrds = activeDates.map(Core.isoToOrdinal);
     var nonStudyOrds = nonStudyHolidays.map(Core.isoToOrdinal);
+    var activeSlots = [];
+    if (twoPeriodMode) {
+      for (var diS = 0; diS < activeNumDays; diS++) {
+        activeSlots.push(activeDates[diS] + '|1');
+        activeSlots.push(activeDates[diS] + '|2');
+      }
+    } else {
+      activeSlots = activeDates.slice();
+    }
+    var numSlots = activeSlots.length;
 
-    var gapMat = new Array(activeNumDays * activeNumDays).fill(0);
-    for (var d0 = 0; d0 < activeNumDays; d0++) {
-      for (var d1 = 0; d1 < activeNumDays; d1++) {
-        if (d0 === d1) gapMat[d0 * activeNumDays + d1] = -1;
-        else if (d1 > d0) gapMat[d0 * activeNumDays + d1] = Core.effectiveStudyGapOrd(activeOrds[d0], activeOrds[d1], nonStudyOrds);
-        else gapMat[d0 * activeNumDays + d1] = Core.effectiveStudyGapOrd(activeOrds[d1], activeOrds[d0], nonStudyOrds);
+    // Build allowedDayMask from courseDateConstraints (zero overhead when empty)
+    var allowedDayMask = null;
+    var activeConstraints = courseDateConstraints.filter(function (dc) {
+      return dc && dc.course && courseToGroup[dc.course] !== undefined && (
+        (dc.type === 'pin' && dc.date) ||
+        (dc.type === 'range' && (dc.min_date || dc.max_date))
+      );
+    });
+    if (activeConstraints.length) {
+      allowedDayMask = new Array(numGroups * numSlots).fill(1);
+      activeConstraints.forEach(function (dc) {
+        var gid = courseToGroup[dc.course];
+        var off = gid * numSlots;
+        for (var s = 0; s < numSlots; s++) {
+          var iso = activeDates[twoPeriodMode ? (s >> 1) : s];
+          if (dc.type === 'pin') {
+            if (iso !== dc.date) allowedDayMask[off + s] = 0;
+          } else if (dc.type === 'range') {
+            if ((dc.min_date && iso < dc.min_date) || (dc.max_date && iso > dc.max_date)) {
+              allowedDayMask[off + s] = 0;
+            }
+          }
+        }
+      });
+      var blockedGroups = [];
+      var pinnedCalDayByGroup = {};
+      for (var gg = 0; gg < numGroups; gg++) {
+        var offG = gg * numSlots;
+        var allowedCalDays = new Set();
+        for (var ss = 0; ss < numSlots; ss++) {
+          if (allowedDayMask[offG + ss]) allowedCalDays.add(twoPeriodMode ? (ss >> 1) : ss);
+        }
+        if (allowedCalDays.size === 0) blockedGroups.push(groups[gg].join(' + '));
+        else if (allowedCalDays.size === 1) pinnedCalDayByGroup[gg] = Array.from(allowedCalDays)[0];
+      }
+      if (blockedGroups.length) {
+        return {
+          earlyResult: {
+            status: 'INFEASIBLE',
+            span_status: mode === 'fixed' ? 'FIXED_RANGE' : spanStatus,
+            termination_reason: 'PROVEN_INFEASIBLE',
+            proven_optimal: false,
+            mode: mode,
+            seed_used: baseSeed,
+            message: trSc(
+              'استحالة مثبتة: قيود الأيام المحددة لا تترك أي يوم امتحان متاح للمواد التالية: ' + blockedGroups.slice(0, 4).join('، ') + ' (تأكد أن اليوم المختار يقع ضمن التقويم وليس إجازة).',
+              'Proven infeasible: course date constraints leave 0 eligible exam days for: ' + blockedGroups.slice(0, 4).join(', ') + ' (check calendar range & holidays).'
+            ),
+            eligible_date_count: activeNumDays,
+            eligible_dates: activeDates,
+            difficulty_targets_applied: targets,
+            course_targets_applied: cTargets,
+            solutions: [],
+            manual_override_audit: ovRes.audit
+          }
+        };
+      }
+      var checkPinEdges = twoPeriodMode ? sameDayEdges : confEdges;
+      for (var ce = 0; ce < checkPinEdges.length; ce++) {
+        var ga = checkPinEdges[ce][0], gb = checkPinEdges[ce][1];
+        if (pinnedCalDayByGroup[ga] !== undefined && pinnedCalDayByGroup[gb] !== undefined && pinnedCalDayByGroup[ga] === pinnedCalDayByGroup[gb]) {
+          var clashDate = activeDates[pinnedCalDayByGroup[ga]];
+          return {
+            earlyResult: {
+              status: 'INFEASIBLE',
+              span_status: mode === 'fixed' ? 'FIXED_RANGE' : spanStatus,
+              termination_reason: 'PROVEN_INFEASIBLE',
+              proven_optimal: false,
+              mode: mode,
+              seed_used: baseSeed,
+              message: trSc(
+                'استحالة مثبتة: تعارض بين قيود التثبيت — المادتان المتعارضتان «' + groups[ga].join(' + ') + '» و«' + groups[gb].join(' + ') + '» مثبتتان في نفس اليوم (' + clashDate + ').',
+                'Proven infeasible: conflicting courses "' + groups[ga].join(' + ') + '" and "' + groups[gb].join(' + ') + '" are both pinned to the same day (' + clashDate + ').'
+              ),
+              eligible_date_count: activeNumDays,
+              eligible_dates: activeDates,
+              difficulty_targets_applied: targets,
+              course_targets_applied: cTargets,
+              solutions: [],
+              manual_override_audit: ovRes.audit
+            }
+          };
+        }
+      }
+    }
+
+    var gapMat = new Array(numSlots * numSlots).fill(0);
+    for (var s0 = 0; s0 < numSlots; s0++) {
+      var c0 = twoPeriodMode ? (s0 >> 1) : s0;
+      for (var s1 = 0; s1 < numSlots; s1++) {
+        var c1 = twoPeriodMode ? (s1 >> 1) : s1;
+        if (s0 === s1) gapMat[s0 * numSlots + s1] = -1;
+        else if (c0 === c1) gapMat[s0 * numSlots + s1] = -2;
+        else if (c1 > c0) gapMat[s0 * numSlots + s1] = Core.effectiveStudyGapOrd(activeOrds[c0], activeOrds[c1], nonStudyOrds);
+        else gapMat[s0 * numSlots + s1] = Core.effectiveStudyGapOrd(activeOrds[c1], activeOrds[c0], nonStudyOrds);
       }
     }
     var dayRestBonus = [];
     for (var di = 0; di < activeNumDays; di++) {
-      if (di === 0) dayRestBonus.push(5);
-      else dayRestBonus.push(Core.effectiveStudyGapOrd(activeOrds[di - 1], activeOrds[di], nonStudyOrds));
+      var rb = (di === 0) ? 5 : Core.effectiveStudyGapOrd(activeOrds[di - 1], activeOrds[di], nonStudyOrds);
+      dayRestBonus.push(rb);
+      if (twoPeriodMode) dayRestBonus.push(rb);
     }
 
     // Student patterns keyed by (unique sorted groups + actual courseCount) for 100% fairness parity
@@ -391,10 +520,13 @@
       var normSched = {};
       Object.keys(initialSchedule).forEach(function (k) {
         var nk = String(k || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
-        if (nk && initialSchedule[k]) normSched[nk] = String(initialSchedule[k]).trim().slice(0, 10);
+        if (nk && initialSchedule[k]) {
+          var rv = String(initialSchedule[k]).trim();
+          normSched[nk] = /^\d{4}-\d{2}-\d{2}\|[12]$/.test(rv) ? rv : rv.slice(0, 10);
+        }
       });
       var dToIdx = {};
-      activeDates.forEach(function (d, i) { dToIdx[d] = i; });
+      activeSlots.forEach(function (sTok, i) { dToIdx[sTok] = i; });
       var tmpA = new Array(numGroups).fill(-1);
       var outOfRange = [];
       var unmatched = [];
@@ -403,10 +535,19 @@
         for (var ci = 0; ci < groups[g].length; ci++) {
           var cn = groups[g][ci];
           var cnNorm = String(cn || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
-          var iso = initialSchedule[cn] || normSched[cnNorm];
+          var rawIso = initialSchedule[cn] || normSched[cnNorm];
+          var iso = rawIso ? String(rawIso).trim() : '';
           if (iso) {
+            if (twoPeriodMode && iso.indexOf('|') < 0) iso = iso.slice(0, 10) + '|1';
+            else if (!twoPeriodMode && iso.indexOf('|') >= 0) iso = iso.split('|')[0];
             if (dToIdx[iso] !== undefined) {
-              tmpA[g] = dToIdx[iso];
+              var diWarm = dToIdx[iso];
+              if (allowedDayMask && !allowedDayMask[g * numSlots + diWarm]) {
+                outOfRange.push(cn + ' (' + iso + ' — قيد يوم)');
+                matchedThis = true;
+                break;
+              }
+              tmpA[g] = diWarm;
               warmMatched++;
               matchedThis = true;
               break;
@@ -444,7 +585,13 @@
         extraSpanDays: extraSpanDays,
         activeNumDays: activeNumDays,
         activeDates: activeDates,
+        activeSlots: activeSlots,
+        twoPeriodMode: twoPeriodMode,
+        allowEasyMediumSameDay: allowEasyMediumSameDay,
+        twoPeriodPenaltyMode: twoPeriodPenaltyMode,
         groups: groups,
+        groupStudentCount: groupStudentCount,
+        adjList: adjList,
         targets: targets,
         cTargets: cTargets,
         maxCap: maxCap,
@@ -456,6 +603,7 @@
         examRequired: examRequired,
         manualOverrides: manualOverrides,
         validLinks: validLinks,
+        courseDateConstraints: activeConstraints,
         ovAudit: ovRes.audit,
         warmMatched: warmMatched,
         warmWarnings: warmWarnings,
@@ -464,7 +612,11 @@
       },
       workerPayload: {
         numGroups: numGroups,
-        numDays: activeNumDays,
+        numDays: numSlots,
+        slotsPerDay: slotsPerDay,
+        hardTarget: targets.hard !== undefined ? targets.hard : 3,
+        groupIsEasy: groupIsEasy,
+        sameDayEdges: sameDayEdges,
         groupTarget: groupTarget,
         groupStudentCount: groupStudentCount,
         maxStudentsPerDay: maxCap || 0,
@@ -478,6 +630,7 @@
         penEdges: penEdges,
         studentPatterns: studentPatterns,
         warmStartAssign: warmStartAssign,
+        allowedDayMask: allowedDayMask,
         worstPossiblePenalty: worstInfo.worst_possible_penalty,
         evaluatedStudentCount: worstInfo.evaluated_student_count,
         seed: baseSeed,
@@ -486,19 +639,68 @@
     };
   }
 
-  function assignToScheduleObj(assignArr, groups, activeDates) {
+  function consolidatePeriods(assignArr, numCalDays, adjList, groupStudentCount, maxCap) {
+    if (!assignArr || !assignArr.length) return assignArr;
+    var out = assignArr.slice();
+    var confSets = (adjList || []).map(function (nbs) { return new Set(nbs || []); });
+    for (var d = 0; d < numCalDays; d++) {
+      var s1 = d * 2;
+      var s2 = d * 2 + 1;
+      var p1Groups = [];
+      var p2Groups = [];
+      var p1Load = 0;
+      for (var g = 0; g < out.length; g++) {
+        if (out[g] === s1) {
+          p1Groups.push(g);
+          p1Load += (groupStudentCount && groupStudentCount[g]) ? groupStudentCount[g] : 0;
+        } else if (out[g] === s2) {
+          p2Groups.push(g);
+        }
+      }
+      if (!p2Groups.length) continue;
+      // Sort P2 groups by student count descending so largest non-conflicting groups pack into P1 cleanly
+      p2Groups.sort(function (a, b) {
+        var sa = (groupStudentCount && groupStudentCount[a]) ? groupStudentCount[a] : 0;
+        var sb = (groupStudentCount && groupStudentCount[b]) ? groupStudentCount[b] : 0;
+        return sb - sa;
+      });
+      for (var i = 0; i < p2Groups.length; i++) {
+        var gp = p2Groups[i];
+        var gLoad = (groupStudentCount && groupStudentCount[gp]) ? groupStudentCount[gp] : 0;
+        if (maxCap && maxCap > 0 && (p1Load + gLoad) > maxCap) continue;
+        var hasConf = false;
+        var cSet = confSets[gp];
+        for (var j = 0; j < p1Groups.length; j++) {
+          if (cSet && cSet.has(p1Groups[j])) { hasConf = true; break; }
+        }
+        if (!hasConf) {
+          out[gp] = s1;
+          p1Groups.push(gp);
+          p1Load += gLoad;
+        }
+      }
+    }
+    return out;
+  }
+
+  function assignToScheduleObj(assignArr, groups, activeSlots) {
     var sched = {};
     var byDate = {};
+    var bySlot = {};
     for (var g = 0; g < groups.length; g++) {
-      var iso = activeDates[assignArr[g]];
+      var tok = activeSlots[assignArr[g]];
+      var iso = String(tok || '').split('|')[0];
       if (!byDate[iso]) byDate[iso] = [];
+      if (!bySlot[tok]) bySlot[tok] = [];
       groups[g].forEach(function (c) {
-        sched[c] = iso;
+        sched[c] = tok;
         byDate[iso].push(c);
+        bySlot[tok].push(c);
       });
     }
     Object.keys(byDate).forEach(function (d) { byDate[d].sort(); });
-    return { schedule: sched, by_date: byDate };
+    Object.keys(bySlot).forEach(function (s) { bySlot[s].sort(); });
+    return { schedule: sched, by_date: byDate, by_slot: bySlot };
   }
 
   function startScheduleSearch(params, onProgress, onComplete, onError) {
@@ -512,19 +714,40 @@
       }
       var meta = prep.meta;
       var basePayload = prep.workerPayload;
-      var reqSolutions = meta.maxSolutions; // 1..5
-      var numWorkers = reqSolutions;
-      // Adaptive parallel worker cap respecting navigator.hardwareConcurrency
+      var reqSolutions = meta.maxSolutions; // 1..4
       var hwCap = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency)
         ? Math.max(1, Math.min(4, Math.floor(navigator.hardwareConcurrency / 2) || 1))
         : 2;
       var maxConcurrent = params.parallel_workers
         ? Math.max(1, Math.min(4, Math.floor(Number(params.parallel_workers))))
-        : Math.min(numWorkers, hwCap);
+        : hwCap;
+      // Always utilize all parallel workers even when requesting 1 solution; diversify independently when requesting 2..4
+      var numWorkers = Math.max(reqSolutions, maxConcurrent);
+      var shareElite = (reqSolutions === 1 && numWorkers > 1);
+      var searchStartMs = Date.now();
+      var totalTimeLimitSec = basePayload.timeLimitSeconds || null;
+      var globalDeadlineMs = totalTimeLimitSec ? (searchStartMs + totalTimeLimitSec * 1000) : null;
+      var batchCount = Math.max(1, Math.ceil(numWorkers / maxConcurrent));
+      var perBatchBudgetSec = totalTimeLimitSec ? Math.max(1.5, totalTimeLimitSec / batchCount) : null;
+
+      // Hard global wall-clock watchdog so time-limited searches NEVER overrun the timer
+      if (totalTimeLimitSec) {
+        globalWatchdogTimer = setTimeout(function () {
+          if (!finalized) {
+            stopScheduleSearch(false);
+            globalForceTimer = setTimeout(function () {
+              if (!finalized) stopScheduleSearch(true);
+            }, 600);
+          }
+        }, Math.round(totalTimeLimitSec * 1000) + 250);
+      }
 
       function saveBrowserAutosave(assignArr, objVal) {
         try {
-          var builtS = assignToScheduleObj(assignArr, meta.groups, meta.activeDates);
+          var cleanArr = meta.twoPeriodMode
+            ? consolidatePeriods(assignArr, meta.activeNumDays, meta.adjList, meta.groupStudentCount, meta.maxCap)
+            : assignArr;
+          var builtS = assignToScheduleObj(cleanArr, meta.groups, meta.activeSlots);
           localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify({
             available: true,
             saved_at_utc: new Date().toISOString().slice(0, 19) + 'Z',
@@ -575,9 +798,11 @@
           }
         }
         var bestP = bestIdx >= 0 ? workerStates[bestIdx].progress : { phase: 'initializing', live_objective: null, live_hard_c3: null, total_improvement_pct: 0, last_delta: null, convergence_status: 'starting' };
+        var wallElapsed = (Date.now() - searchStartMs) / 1000;
+        var dispElapsed = totalTimeLimitSec ? Math.min(totalTimeLimitSec, wallElapsed) : Math.max(maxElapsed, wallElapsed);
         onProgress({
           phase: bestP.phase || 'optimizing',
-          elapsed_seconds: maxElapsed,
+          elapsed_seconds: Math.round(dispElapsed * 10) / 10,
           seconds_since_last_improvement: minSinceLast < Infinity ? minSinceLast : 0,
           improvements_count: totalImps,
           total_improvement_pct: bestP.total_improvement_pct || 0,
@@ -597,12 +822,17 @@
         if (finalized) return;
         finalized = true;
         cleanupWorkers();
+        try {
 
         var evalOpts = {
           consecutive3Mode: meta.c3Mode,
           fairnessMultiConsec: meta.fairness,
           manualOverrides: meta.manualOverrides,
-          titaniumLinks: meta.validLinks
+          titaniumLinks: meta.validLinks,
+          courseDateConstraints: meta.courseDateConstraints,
+          twoPeriodMode: meta.twoPeriodMode,
+          allowEasyMediumSameDay: meta.allowEasyMediumSameDay,
+          twoPeriodPenaltyMode: meta.twoPeriodPenaltyMode
         };
 
         var validCandidates = [];
@@ -617,7 +847,11 @@
           if (res.autoStoppedPlateau) anyAutoPlateau = true;
           if (res.terminationReason) lastTermReason = res.terminationReason;
           if (!res.assign) return;
-          var builtS = assignToScheduleObj(res.assign, meta.groups, meta.activeDates);
+          var finalAssign = meta.twoPeriodMode
+            ? consolidatePeriods(res.assign, meta.activeNumDays, meta.adjList, meta.groupStudentCount, meta.maxCap)
+            : res.assign;
+          res.assign = finalAssign;
+          var builtS = assignToScheduleObj(finalAssign, meta.groups, meta.activeSlots);
           var evaluation = Core.evaluateSchedule(
             builtS.schedule, meta.registrations, meta.difficulties, meta.examRequired,
             meta.nonStudyHolidays, meta.targets, meta.cTargets, meta.maxCap, evalOpts
@@ -649,6 +883,7 @@
             message: trSc('لم يتمكن المحرك من العثور على جدول ابتدائي صالح خلال المحاولات/المهلة المتاحة (الحالة: UNKNOWN — لم تثبت الاستحالة رياضيًا).', 'Engine could not find a feasible initial schedule within the attempts/time limit (Status: UNKNOWN — infeasibility not proven).'),
             eligible_date_count: meta.activeNumDays,
             eligible_dates: meta.activeDates,
+          two_period_mode: meta.twoPeriodMode,
             difficulty_targets_applied: meta.targets,
             course_targets_applied: meta.cTargets,
             solutions: [],
@@ -760,10 +995,18 @@
           solutions: selected,
           manual_override_audit: meta.ovAudit
         });
+        } catch (finErr) {
+          if (onError) onError(finErr);
+        }
       }
 
       function launchNextWorker() {
-        while (activeWorkers.length < maxConcurrent && nextToLaunch < numWorkers && !finalized) {
+        if (globalDeadlineMs && Date.now() >= globalDeadlineMs - 250) {
+          if (activeWorkers.length === 0 && !finalized) finalizeAll();
+          return;
+        }
+        while (activeWorkers.length < maxConcurrent && nextToLaunch < numWorkers && !finalized && !userStopRequested) {
+          if (globalDeadlineMs && Date.now() >= globalDeadlineMs - 250) break;
           (function (slotIdx) {
             var wSeed = (meta.baseSeed + slotIdx * 7919) >>> 0;
             var w = new Worker(activeWorkerUrl);
@@ -791,23 +1034,25 @@
                     st.lastBestAssign = msg.progress.best_assign;
                     st.lastBestObj = msg.progress.live_objective;
                     st.lastBestH3 = msg.progress.live_hard_c3;
-                    saveBrowserAutosave(msg.progress.best_assign, msg.progress.live_objective);
                     var bObj = msg.progress.live_objective;
                     var bH3 = (msg.progress.live_hard_c3 !== null && msg.progress.live_hard_c3 !== undefined) ? msg.progress.live_hard_c3 : 0;
                     var isGlobalImp = (bH3 < globalSharedBestH3) || (bH3 === globalSharedBestH3 && bObj < globalSharedBestObj);
-                    if (isGlobalImp && numWorkers > 1) {
+                    if (isGlobalImp) {
                       globalSharedBestH3 = bH3;
                       globalSharedBestObj = bObj;
-                      for (var ai = 0; ai < activeWorkers.length; ai++) {
-                        if (activeWorkers[ai] !== st && !activeWorkers[ai].done) {
-                          try {
-                            activeWorkers[ai].worker.postMessage({
-                              type: 'inject_elite',
-                              assign: msg.progress.best_assign,
-                              obj: bObj,
-                              h3: bH3
-                            });
-                          } catch (_) {}
+                      saveBrowserAutosave(msg.progress.best_assign, msg.progress.live_objective);
+                      if (shareElite) {
+                        for (var ai = 0; ai < activeWorkers.length; ai++) {
+                          if (activeWorkers[ai] !== st && !activeWorkers[ai].done) {
+                            try {
+                              activeWorkers[ai].worker.postMessage({
+                                type: 'inject_elite',
+                                assign: msg.progress.best_assign,
+                                obj: bObj,
+                                h3: bH3
+                              });
+                            } catch (_) {}
+                          }
                         }
                       }
                     }
@@ -821,9 +1066,9 @@
                 activeWorkers = activeWorkers.filter(function (x) { return x !== st; });
                 finishedResults.push(msg);
                 completedCount++;
-                if (completedCount >= numWorkers) {
+                if (completedCount >= numWorkers || (userStopRequested && activeWorkers.length === 0)) {
                   finalizeAll();
-                } else {
+                } else if (!userStopRequested) {
                   launchNextWorker();
                 }
               } else if (msg.type === 'error') {
@@ -832,13 +1077,14 @@
                 try { w.terminate(); } catch (_) {}
                 activeWorkers = activeWorkers.filter(function (x) { return x !== st; });
                 completedCount++;
-                if (completedCount >= numWorkers && finishedResults.length === 0) {
+                var allDoneErr = (completedCount >= numWorkers) || (userStopRequested && activeWorkers.length === 0);
+                if (allDoneErr && finishedResults.length === 0) {
                   finalized = true;
                   cleanupWorkers();
                   if (onError) onError(new Error(msg.error || trSc('حدث خطأ أثناء التحسين', 'An error occurred during optimization.')));
-                } else if (completedCount >= numWorkers) {
+                } else if (allDoneErr) {
                   finalizeAll();
-                } else {
+                } else if (!userStopRequested) {
                   launchNextWorker();
                 }
               }
@@ -850,21 +1096,32 @@
               try { w.terminate(); } catch (_) {}
               activeWorkers = activeWorkers.filter(function (x) { return x !== st; });
               completedCount++;
-              if (completedCount >= numWorkers && finishedResults.length === 0) {
+              var allDoneOnErr = (completedCount >= numWorkers) || (userStopRequested && activeWorkers.length === 0);
+              if (allDoneOnErr && finishedResults.length === 0) {
                 finalized = true;
                 cleanupWorkers();
                 if (onError) onError(new Error((err && err.message) || trSc('تعذر تشغيل محرك التحسين في المتصفح', 'Failed to start the browser optimization worker.')));
-              } else if (completedCount >= numWorkers) {
+              } else if (allDoneOnErr) {
                 finalizeAll();
-              } else {
+              } else if (!userStopRequested) {
                 launchNextWorker();
               }
             };
 
             // Only pass warmStartAssign to slot 0 so alternatives genuinely diversify!
             // Slot 0 always uses proven 'standard' construction; slot 1 (when numWorkers >= 2) explores 'student_aware'.
+            var wTimeLimit = basePayload.timeLimitSeconds;
+            if (globalDeadlineMs) {
+              var remSec = (globalDeadlineMs - Date.now()) / 1000;
+              if (remSec <= 0.25) {
+                // Global deadline already reached; skip launching queued worker
+                return;
+              }
+              wTimeLimit = Math.min(remSec, perBatchBudgetSec || remSec);
+            }
             var wPayload = Object.assign({}, basePayload, {
               seed: wSeed,
+              timeLimitSeconds: wTimeLimit,
               seedMode: (slotIdx === 1 && numWorkers >= 2) ? 'student_aware' : 'standard',
               warmStartAssign: slotIdx === 0 ? basePayload.warmStartAssign : null
             });
@@ -881,13 +1138,11 @@
     }
   }
 
-  function stopScheduleSearch() {
+  function stopScheduleSearch(forceImmediate) {
+    userStopRequested = true;
     if (!activeWorkers.length) return;
     var snapshot = activeWorkers.slice();
-    for (var i = 0; i < snapshot.length; i++) {
-      try { snapshot[i].worker.postMessage({ type: 'stop' }); } catch (_) {}
-    }
-    setTimeout(function () {
+    function forceDeliverAll() {
       for (var j = 0; j < snapshot.length; j++) {
         var st = snapshot[j];
         if (!st.done && st.worker && st.worker.onmessage) {
@@ -906,7 +1161,15 @@
           });
         }
       }
-    }, 350);
+    }
+    if (forceImmediate) {
+      forceDeliverAll();
+      return;
+    }
+    for (var i = 0; i < snapshot.length; i++) {
+      try { snapshot[i].worker.postMessage({ type: 'stop' }); } catch (_) {}
+    }
+    setTimeout(forceDeliverAll, 350);
   }
 
   function getBrowserAutosave() {
@@ -925,6 +1188,40 @@
   var SolverClientAPI = {
     prepareProblemPayload: prepareProblemPayload,
     assignToScheduleObj: assignToScheduleObj,
+    consolidateScheduleObj: function (scheduleObj, conflictAdj, courseCounts, maxCap) {
+      var updated = Object.assign({}, scheduleObj || {});
+      var byDayP1 = {};
+      var byDayP2 = {};
+      Object.keys(updated).forEach(function (c) {
+        var raw = String(updated[c] || '');
+        if (!raw) return;
+        var parts = raw.split('|');
+        var d = parts[0];
+        var p = parts[1] === '2' ? '2' : '1';
+        if (p === '1') (byDayP1[d] = byDayP1[d] || []).push(c);
+        else (byDayP2[d] = byDayP2[d] || []).push(c);
+      });
+      var moved = 0;
+      Object.keys(byDayP2).forEach(function (d) {
+        var p1 = byDayP1[d] || [];
+        var p2 = byDayP2[d] || [];
+        var p1Load = p1.reduce(function (acc, c) { return acc + ((courseCounts && courseCounts[c]) || 0); }, 0);
+        p2.sort(function (a, b) { return ((courseCounts && courseCounts[b]) || 0) - ((courseCounts && courseCounts[a]) || 0); });
+        p2.forEach(function (c) {
+          var cLoad = (courseCounts && courseCounts[c]) || 0;
+          if (maxCap && maxCap > 0 && (p1Load + cLoad) > maxCap) return;
+          var confs = (conflictAdj && conflictAdj[c]) || {};
+          var hasC = p1.some(function (x) { return !!confs[x]; });
+          if (!hasC) {
+            updated[c] = d + '|1';
+            p1.push(c);
+            p1Load += cLoad;
+            moved++;
+          }
+        });
+      });
+      return { schedule: updated, moved: moved };
+    },
     findProvenCliqueSize: findProvenCliqueSize,
     startScheduleSearch: startScheduleSearch,
     stopScheduleSearch: stopScheduleSearch,

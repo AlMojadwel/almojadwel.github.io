@@ -67,8 +67,13 @@
 .btn-stop{background:#dc2626!important;color:#fff!important;font-size:15px}
 .btn-stop:hover{background:#b91c1c!important}
 .live-box{margin:14px 0;padding:16px;background:#eef6fa;border:1px solid #93c5fd;border-right:5px solid #176b8b;border-radius:10px}
-.live-stats{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:14px}
-.live-stats span{background:#fff;padding:6px 12px;border-radius:8px;border:1px solid #dce5ec}
+.live-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px;margin-top:10px;font-size:13px}
+.live-stats .ls-card{background:#fff;padding:8px 12px;border-radius:9px;border:1px solid #dce5ec;display:flex;flex-direction:column;gap:3px;min-width:0;overflow:hidden}
+.live-stats .ls-lbl{font-size:11.5px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live-stats .ls-val{font-size:15px;font-weight:700;color:#0f172a;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.dark .live-stats .ls-card{background:#0f172a;border-color:#334155}
+body.dark .live-stats .ls-lbl{color:#94a3b8}
+body.dark .live-stats .ls-val{color:#f1f5f9}
 
 .header-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .btn-tut{background:#ffffff24;color:#fff;border:1px solid #ffffff55;padding:9px 14px;border-radius:20px;font-size:13px}
@@ -264,3 +269,84 @@ body.dark #plateauStopWrap{background:#0f172a!important;border-color:#334155!imp
 
 .plateau-wrap{display:flex;align-items:center;margin:0 0 12px 0;padding:10px 14px;background:#f8fafc;border:1px solid #dce5ec;border-radius:10px;flex-wrap:wrap;gap:8px}
 body.dark .plateau-wrap{background:#0f172a;border-color:#334155}
+
+/* v2.4.0 Conflict Hover Highlighting & Inline Add-Day */
+.course-pill.hover-source{outline:2px solid #0284c7;background:#dbeafe!important;color:#0c4a6e!important;transform:translateY(-1px);box-shadow:0 3px 10px rgba(2,132,199,0.28);z-index:2}
+.course-pill.hover-conflict{outline:2px solid #dc2626;background:#fee2e2!important;color:#991b1b!important;box-shadow:0 2px 8px rgba(220,38,38,0.3);font-weight:bold}
+tr.drop-row.hover-conflict-day{background:rgba(220,38,38,0.08)!important;box-shadow:inset 4px 0 0 #dc2626}
+tr.drop-row.hover-safe-day{background:rgba(22,163,74,0.06)!important;box-shadow:inset 4px 0 0 #16a34a}
+body.dark .course-pill.hover-source{outline:2px solid #38bdf8;background:#075985!important;color:#e0f2fe!important}
+body.dark .course-pill.hover-conflict{outline:2px solid #f87171;background:#7f1d1d!important;color:#fee2e2!important}
+body.dark tr.drop-row.hover-conflict-day{background:rgba(248,113,113,0.14)!important;box-shadow:inset 4px 0 0 #f87171}
+body.dark tr.drop-row.hover-safe-day{background:rgba(74,222,128,0.10)!important;box-shadow:inset 4px 0 0 #4ade80}
+.add-day-inline{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 8px;border-radius:8px;background:rgba(15,118,110,0.07);border:1px solid rgba(15,118,110,0.22)}
+.add-day-inline input[type="date"]{margin:0;padding:4px 8px;width:auto;min-width:140px;font-size:13px}
+.add-day-inline button{margin:0;padding:5px 10px;font-size:12.5px}
+body.dark .add-day-inline{background:rgba(45,212,191,0.1);border-color:rgba(45,212,191,0.3)}
+.student-name-sub{display:block;font-size:12px;color:#475569;font-weight:normal}
+body.dark .student-name-sub{color:#94a3b8}
+
+/* v2.4.2 Day Drag-and-Drop & Interactive Calendar Range Selection */
+.day-drag-cell{cursor:grab;user-select:none;white-space:nowrap}
+.day-drag-cell:active{cursor:grabbing}
+.day-grip{display:inline-block;margin-inline-end:6px;color:#64748b;font-weight:bold;letter-spacing:-1px;font-size:14px;vertical-align:middle}
+tr.drop-row.day-dragging{opacity:0.45}
+tr.drop-row.day-drop-over{background:#ccfbf1!important;outline:2px dashed #0f766e}
+body.dark tr.drop-row.day-drop-over{background:#134e4a!important;outline:2px dashed #2dd4bf}
+.cal-cell.cal-interactive{cursor:pointer;user-select:none;transition:transform .08s ease,box-shadow .08s ease}
+.cal-cell.cal-interactive:hover{transform:scale(1.06);box-shadow:0 0 0 2px #0284c7;z-index:2}
+.cal-cell.cal-selecting{background:#bae6fd!important;color:#0c4a6e!important;outline:2px solid #0284c7;font-weight:bold}
+body.dark .cal-cell.cal-selecting{background:#0369a1!important;color:#e0f2fe!important;outline:2px solid #38bdf8}
+.cal-interactive-hint{font-size:12.5px;margin:0 0 8px;padding:7px 11px;border-radius:8px;background:rgba(2,132,199,0.08);border:1px solid rgba(2,132,199,0.22)}
+body.dark .cal-interactive-hint{background:rgba(56,189,248,0.1);border-color:rgba(56,189,248,0.28)}
+
+/* v3.0.0 Two-Period Drop Zones & Delete Empty Day Button */
+.period-cell{vertical-align:top;min-width:190px;transition:background .15s ease}
+.period-cell.drop-over{background:#dbeafe!important;outline:2px dashed #0284c7}
+body.dark .period-cell.drop-over{background:#0c4a6e!important;outline:2px dashed #38bdf8}
+.period-cell.hover-conflict-day{background:rgba(220,38,38,0.08)!important;box-shadow:inset 3px 0 0 #dc2626}
+.period-cell.hover-safe-day{background:rgba(22,163,74,0.06)!important;box-shadow:inset 3px 0 0 #16a34a}
+body.dark .period-cell.hover-conflict-day{background:rgba(248,113,113,0.14)!important;box-shadow:inset 3px 0 0 #f87171}
+body.dark .period-cell.hover-safe-day{background:rgba(74,222,128,0.10)!important;box-shadow:inset 3px 0 0 #4ade80}
+.period-load-bar{margin-top:6px;font-size:11.5px;color:#475569}
+body.dark .period-load-bar{color:#94a3b8}
+.rm-day-btn{margin-inline-start:6px;padding:1px 6px!important;font-size:12px!important;line-height:1.2;border-radius:6px;background:#fdecec!important;color:#b42318!important;border:1px solid #fca5a5!important;cursor:pointer}
+.rm-day-btn:hover{background:#fecaca!important}
+body.dark .rm-day-btn{background:#450a0a!important;color:#fca5a5!important;border-color:#991b1b!important}
+
+/* v3.1.0 Swap P1/P2 Button & Smart Two-Period Amber Highlight */
+.swap-p-btn{margin-inline-start:6px;padding:2px 7px!important;font-size:12px!important;line-height:1.2;border-radius:6px;background:#e0f2fe!important;color:#0369a1!important;border:1px solid #7dd3fc!important;cursor:pointer}
+.swap-p-btn:hover{background:#bae6fd!important}
+body.dark .swap-p-btn{background:#0c4a6e!important;color:#7dd3fc!important;border-color:#0284c7!important}
+.period-cell.hover-warn-day{background:rgba(217,119,6,0.12)!important;box-shadow:inset 3px 0 0 #d97706}
+body.dark .period-cell.hover-warn-day{background:rgba(251,191,36,0.16)!important;box-shadow:inset 3px 0 0 #fbbf24}
+
+/* v3.1.1 Dedicated Middle Swap Column between Period 1 & Period 2 */
+.swap-col{width:38px;min-width:38px;max-width:44px;text-align:center!important;vertical-align:middle!important;padding:4px 2px!important}
+.swap-col .swap-p-btn{margin:0!important;padding:4px 7px!important;font-size:14px!important;font-weight:bold}
+
+/* v3.1.2 Amber State for Well-Prepped Same-Day Double Exams in Student Modal */
+.vis-day-card.double-ok-day{border-color:#d97706;background:#fffbeb}
+.vis-pill.mine-amber{background:#d97706;color:#fff;font-weight:bold}
+body.dark .vis-day-card.double-ok-day{background:#451a03;border-color:#f59e0b}
+body.dark .vis-pill.mine-amber{background:#b45309;color:#fef3c7;font-weight:bold}
+
+/* v3.1.3 Collapsible Visual Comparison */
+details.vis-cmp-box{padding:12px 16px}
+details.vis-cmp-box > summary.vis-cmp-summary{display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;font-size:17px;font-weight:700;list-style:none;user-select:none}
+details.vis-cmp-box > summary.vis-cmp-summary::-webkit-details-marker{display:none}
+details.vis-cmp-box > summary.vis-cmp-summary::before{content:'▸';display:inline-block;margin-inline-end:8px;transition:transform .15s ease;font-size:15px}
+details.vis-cmp-box[open] > summary.vis-cmp-summary::before{transform:rotate(90deg)}
+.vis-cmp-toggle-hint{font-size:12px;font-weight:500;color:#64748b}
+body.dark .vis-cmp-toggle-hint{color:#94a3b8}
+.vis-cmp-inner{margin-top:12px}
+
+/* v3.2.0 Manual Schedule Builder & Unschedule Course UX */
+.pill-unsched-btn{margin-inline-start:5px;padding:0 5px!important;min-height:0!important;font-size:12px!important;line-height:1.25;border-radius:999px;background:rgba(180,35,24,0.12)!important;color:#b42318!important;border:0!important;cursor:pointer;vertical-align:middle}
+.pill-unsched-btn:hover{background:#dc2626!important;color:#fff!important}
+body.dark .pill-unsched-btn{background:rgba(248,113,113,0.18)!important;color:#fca5a5!important}
+body.dark .pill-unsched-btn:hover{background:#dc2626!important;color:#fff!important}
+tr.unsched-drop-row td{background:rgba(248,250,252,0.85);border-top:2px dashed #cbd5e1}
+body.dark tr.unsched-drop-row td{background:rgba(15,23,42,0.75);border-top:2px dashed #475569}
+tr.unsched-drop-row.drop-over td{background:#fee2e2!important;outline:2px dashed #dc2626}
+body.dark tr.unsched-drop-row.drop-over td{background:#450a0a!important;outline:2px dashed #f87171}
