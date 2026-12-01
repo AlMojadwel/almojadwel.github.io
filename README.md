@@ -1,8 +1,8 @@
-# المُجدول | Smart Scheduler (v3.2.1 — Static Browser Edition)
+# المُجدول | Smart Scheduler (v3.2.4 — Static Browser Edition)
 
 منصة ذكية لتحليل وتقييم وإنشاء جداول الامتحانات الجامعية — تعمل **بالكامل داخل المتصفح** (بدون سيرفر، بدون تثبيت Python) عبر Web Workers، مع تطابق رياضي كامل بين محرك البحث وشاشة التقييم.
 
-## أبرز مزايا الإصدار 3.2.1
+## أبرز مزايا الإصدار 3.2.4
 - **تطابق التقييم 100% (Evaluation Parity):** دالة الهدف داخل المحرك مطابقة تمامًا لـ `Core.evaluateSchedule()` عبر جميع الخيارات (`hard/soft/off`، عدالة التوزيع، مجموعات نفس اليوم `Titanium Links`، التعديلات اليدوية، والإجازات غير المحتسبة للمذاكرة).
 - **نموذج حالات دقيق (State Model):** فصل واضح بين حالة الجدول (`OPTIMAL_OBJECTIVE`, `FEASIBLE`, `FEASIBLE_WITH_HARD_VIOLATION`, `UNKNOWN`, `INFEASIBLE`)، وحالة الفترة (`FIXED_RANGE`, `HEURISTIC_MIN_SPAN`, `PROVEN_MIN_SPAN`)، وسبب التوقف.
 - **إنتاج 1 إلى 5 جداول بديلة فعلية:** بحث متعدد البذور مع قياس التشابه ومنع التكرار.
@@ -22,3 +22,7 @@ node benchmarks/run_bench.js --seconds 10
 
 ## التوافق
 يعمل التطبيق على المتصفحات الحديثة التي تدعم Web Workers وES6 (Chrome / Edge / Firefox / Safari).
+
+## الاعتماد على الإنترنت (Excel / SheetJS)
+- يعمل محرك الجدولة وتقييم الجداول محليًا بالكامل داخل المتصفح دون الحاجة لأي خادم.
+- يعتمد استيراد وتصدير ملفات Excel (`.xlsx`) على مكتبة **SheetJS** المحمّلة عبر `jsDelivr CDN`؛ لذا يتطلب التعامل مع ملفات Excel اتصالًا بالإنترنت عند فتح الصفحة.

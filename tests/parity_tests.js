@@ -1,4 +1,4 @@
-// Smart Scheduler 2.3.0 — Automated Correctness, Parity & Boundary Test Suite (Node.js)
+// Smart Scheduler 3.2.4 — Automated Correctness, Parity & Boundary Test Suite (Node.js)
 // Usage: node tests/parity_tests.js
 'use strict';
 
@@ -208,6 +208,154 @@ test('Global Quality Index is bounded in [0, 100] and W_max >= actual objective'
   assert(ev.worst_possible_penalty >= ev.objective_score, 'W_max must be >= actual objective');
   assert(ev.global_quality_index >= 0 && ev.global_quality_index <= 100, 'GQI must be in [0, 100]');
   assert(ev.prep_satisfaction_pct >= 0 && ev.prep_satisfaction_pct <= 100, 'Prep satisfaction must be in [0, 100]');
+});
+
+
+// 8. Two-Period Mode Parity (Easy+Easy, Easy+Medium, Hard forbidden, Combined 3d/4d prep target)
+test('Two-Period Mode Parity between Worker, evaluatePayloadAssign, and Core', function () {
+  const policies = ['emergency', 'balanced', 'flexible'];
+  for (let pIdx = 0; pIdx < policies.length; pIdx++) {
+    const tc = generateCase({
+      name: 'twop_' + policies[pIdx],
+      seed: 8100 + pIdx,
+      numCourses: 18,
+      numStudents: 50,
+      avgCourses: 5,
+      clusters: 3,
+      crossProb: 0.2,
+      mode: 'fixed',
+      startDate: '2027-01-01',
+      endDate: '2027-01-12',
+      c3Mode: 'soft',
+      fairness: true
+    });
+    const prep = SolverClient.prepareProblemPayload(Object.assign({}, tc.params, {
+      time_limit_seconds: 1,
+      seed: 100 + pIdx,
+      two_period_mode: true,
+      allow_easy_medium_same_day: (pIdx % 2 === 1),
+      two_period_penalty_mode: policies[pIdx]
+    }), Core);
+    assert(!prep.earlyResult, 'Expected runnable two-period problem');
+    let doneMsg = null;
+    WorkerNode.runOptimization(prep.workerPayload, m => { if (m.type === 'done') doneMsg = m; }, () => false, true);
+    assert(doneMsg && doneMsg.assign, 'Expected feasible two-period solution');
+
+    const wEval = WorkerNode.evaluatePayloadAssign(prep.workerPayload, doneMsg.assign);
+    assert.strictEqual(wEval.hardConflicts, 0, 'Two-period solution must have 0 hard conflicts');
+    const built = SolverClient.assignToScheduleObj(doneMsg.assign, prep.meta.groups, prep.meta.activeSlots);
+    const ev = Core.evaluateSchedule(
+      built.schedule, prep.meta.registrations, prep.meta.difficulties, prep.meta.examRequired,
+      prep.meta.nonStudyHolidays, prep.meta.targets, prep.meta.cTargets, prep.meta.maxCap,
+      {
+        consecutive3Mode: prep.meta.c3Mode,
+        fairnessMultiConsec: prep.meta.fairness,
+        twoPeriodMode: true,
+        allowEasyMediumSameDay: prep.meta.allowEasyMediumSameDay,
+        twoPeriodPenaltyMode: prep.meta.twoPeriodPenaltyMode
+      }
+    );
+    assert.strictEqual(ev.conflict_pair_count, 0, 'Core must report 0 conflicts for feasible two-period schedule');
+    assert.strictEqual(wEval.objective, ev.objective_score, 'Two-period Worker vs Core objective mismatch (' + policies[pIdx] + ')');
+    assert(ev.worst_possible_penalty >= ev.objective_score, 'Two-period W_max must be >= actual objective (' + policies[pIdx] + ')');
+    assert(ev.global_quality_index >= 0 && ev.global_quality_index <= 100, 'Two-period GQI must be in [0, 100]');
+  }
+  // Verify sameDayPairPolicy rules directly
+  assert.strictEqual(Core.sameDayPairPolicy('easy', 'easy', false, 'emergency').penalty, 500);
+  assert.strictEqual(Core.sameDayPairPolicy('easy', 'easy', false, 'balanced').penalty, 250);
+  assert.strictEqual(Core.sameDayPairPolicy('easy', 'easy', false, 'flexible').penalty, 100);
+  assert.strictEqual(Core.sameDayPairPolicy('easy', 'medium', false, 'emergency').allowed, false);
+  assert.strictEqual(Core.sameDayPairPolicy('easy', 'medium', true, 'balanced').penalty, 400);
+  assert.strictEqual(Core.sameDayPairPolicy('hard', 'easy', true, 'flexible').allowed, false);
+});
+
+
+// 9. Regression Test for W_max >= objective_score (Counterexample + Extended Stress Matrix)
+test('W_max >= objective_score & GQI in [0, 100] (Counterexample + 1P/2P Stress Matrix)', function () {
+  // Exact 9-course 2-period counterexample
+  const ceDiffs = {
+    C0: 'hard', C1: 'medium', C2: 'easy',
+    C3: 'hard', C4: 'hard', C5: 'easy',
+    C6: 'easy', C7: 'easy', C8: 'easy'
+  };
+  const ceSched = {
+    C0: '2026-12-01|2', C1: '2026-12-03|1', C6: '2026-12-04|1',
+    C2: '2026-12-02|1', C7: '2026-12-02|2', C8: '2026-12-03|2',
+    C3: '2026-12-05|1', C5: '2026-12-04|2', C4: '2026-12-06|1'
+  };
+  const ceRegs = { S: Object.keys(ceSched) };
+  const ceRes = Core.evaluateSchedule(
+    ceSched, ceRegs, ceDiffs, {}, [],
+    null, null, null,
+    {
+      twoPeriodMode: true,
+      allowEasyMediumSameDay: true,
+      twoPeriodPenaltyMode: 'flexible',
+      consecutive3Mode: 'off',
+      fairnessMultiConsec: true
+    }
+  );
+  assert(ceRes.worst_possible_penalty >= ceRes.objective_score,
+    'Counterexample failed: W_max (' + ceRes.worst_possible_penalty + ') < objective (' + ceRes.objective_score + ')');
+  assert(ceRes.global_quality_index >= 0 && ceRes.global_quality_index <= 100, 'Counterexample GQI out of bounds');
+
+  // Randomized stress matrix across 1P & 2P, policies, allowEM, custom targets, C3 modes, fairness
+  const rng = WorkerNode.mulberry32(3242026);
+  const diffVals = ['easy', 'medium', 'hard'];
+  const policies = ['emergency', 'balanced', 'flexible'];
+  const c3Modes = ['hard', 'soft', 'off'];
+  for (let t = 0; t < 80; t++) {
+    const twoP = (t % 4 !== 0);
+    const allowEM = (t % 2 === 0);
+    const pol = policies[t % 3];
+    const c3 = c3Modes[t % 3];
+    const fair = (t % 2 === 1);
+    const nCourses = 4 + Math.floor(rng() * 10);
+    const diffs = {};
+    const cTargets = {};
+    const cList = [];
+    for (let c = 0; c < nCourses; c++) {
+      const cn = 'X' + c;
+      cList.push(cn);
+      diffs[cn] = diffVals[Math.floor(rng() * 3)];
+      if (t % 5 === 0 && c % 3 === 0) cTargets[cn] = 1 + Math.floor(rng() * 6);
+    }
+    const dTargets = (t % 3 === 0) ? { easy: 1, medium: 3, hard: 5 } : null;
+    const sched = {};
+    let dayOrd = Core.isoToOrdinal('2026-12-01');
+    let idx = 0;
+    while (idx < nCourses) {
+      const iso = Core.ordinalToIso(dayOrd);
+      if (twoP && idx + 1 < nCourses && rng() < 0.65) {
+        const p = Core.sameDayPairPolicy(diffs[cList[idx]], diffs[cList[idx + 1]], allowEM, pol);
+        if (p.allowed) {
+          sched[cList[idx]] = iso + '|1';
+          sched[cList[idx + 1]] = iso + '|2';
+          idx += 2;
+          dayOrd += (rng() < 0.8 ? 1 : 2);
+          continue;
+        }
+      }
+      sched[cList[idx]] = twoP ? (iso + '|' + (rng() < 0.5 ? '1' : '2')) : iso;
+      idx += 1;
+      dayOrd += (rng() < 0.8 ? 1 : 2);
+    }
+    const ev = Core.evaluateSchedule(
+      sched, { S1: cList }, diffs, {}, [],
+      dTargets, cTargets, null,
+      {
+        twoPeriodMode: twoP,
+        allowEasyMediumSameDay: allowEM,
+        twoPeriodPenaltyMode: pol,
+        consecutive3Mode: c3,
+        fairnessMultiConsec: fair
+      }
+    );
+    assert(ev.worst_possible_penalty >= ev.objective_score,
+      'Stress case #' + t + ' failed: W_max (' + ev.worst_possible_penalty + ') < objective (' + ev.objective_score + ')');
+    assert(ev.global_quality_index >= 0 && ev.global_quality_index <= 100,
+      'Stress case #' + t + ' GQI out of bounds: ' + ev.global_quality_index);
+  }
 });
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed.');

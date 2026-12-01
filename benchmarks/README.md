@@ -1,4 +1,4 @@
-# Smart Scheduler 2.2.0 — Tests & Benchmarks
+# Smart Scheduler 3.2.4 — Tests & Benchmarks
 
 ## Running Automated Correctness & Parity Tests (Node.js)
 ```bash
@@ -16,7 +16,7 @@ This runs:
 node benchmarks/run_bench.js
 
 # Custom time limit (30s or 60s) and JSON output
-node benchmarks/run_bench.js --seconds 30 --out benchmarks/results_v220_30s.json
+node benchmarks/run_bench.js --seconds 30 --out benchmarks/results_v324_30s.json
 
 # Run a single scenario
 node benchmarks/run_bench.js --case M1_medium_realistic --seconds 60

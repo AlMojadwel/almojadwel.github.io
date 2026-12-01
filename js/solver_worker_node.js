@@ -1921,16 +1921,32 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
 
 function evaluatePayloadAssign(cfg, assignArr) {
   const numDays = cfg.numDays;
+  const slotsPerDay = (cfg.slotsPerDay === 2) ? 2 : 1;
+  const hardTarget = (cfg.hardTarget !== undefined && cfg.hardTarget !== null) ? Number(cfg.hardTarget) : 3;
+  const groupIsEasy = cfg.groupIsEasy || null;
   const fairness = cfg.fairnessMultiConsec !== false;
   const c3Mode = cfg.consecutive3Mode || 'hard';
   const gapMat = cfg.gapMat || [];
   const penEdges = cfg.penEdges || [];
   const confEdges = cfg.confEdges || [];
+  const sameDayEdges = cfg.sameDayEdges || [];
   const rawPatterns = cfg.studentPatterns || [];
+
+  function pairGapPenEpa(gapEff, targetDest) {
+    if (gapEff === 0) return 15 + 10 * targetDest;
+    const sf = targetDest - gapEff;
+    return sf > 0 ? (sf * sf) : 0;
+  }
 
   let hardConflicts = 0;
   for (let i = 0; i < confEdges.length; i++) {
     if (assignArr[confEdges[i][0]] === assignArr[confEdges[i][1]]) hardConflicts++;
+  }
+  if (slotsPerDay === 2) {
+    for (let i = 0; i < sameDayEdges.length; i++) {
+      const a = assignArr[sameDayEdges[i][0]], b = assignArr[sameDayEdges[i][1]];
+      if (a >= 0 && b >= 0 && (a ^ 1) === b) hardConflicts++;
+    }
   }
 
   let score = 0;
@@ -1940,10 +1956,12 @@ function evaluatePayloadAssign(cfg, assignArr) {
     if (da === db) continue;
     if (da < db) {
       const gEff = gapMat[da * numDays + db];
-      if (gEff >= 0 && gEff <= 6) score += (e[2 + gEff] || 0);
+      if (gEff === -2) score += (e[16] || 0);
+      else if (gEff >= 0 && gEff <= 6) score += (e[2 + gEff] || 0);
     } else {
       const gEff = gapMat[db * numDays + da];
-      if (gEff >= 0 && gEff <= 6) score += (e[9 + gEff] || 0);
+      if (gEff === -2) score += (e[16] || 0);
+      else if (gEff >= 0 && gEff <= 6) score += (e[9 + gEff] || 0);
     }
   }
 
@@ -1952,17 +1970,32 @@ function evaluatePayloadAssign(cfg, assignArr) {
     const enr = rawPatterns[s].enr;
     const mult = rawPatterns[s].mult || 1;
     const cCount = rawPatterns[s].courseCount || enr.length;
-    const ds = [];
+    const items = [];
     for (let i = 0; i < enr.length; i++) {
-      const d = assignArr[enr[i]];
-      if (d >= 0) ds.push(d);
+      const gId = enr[i];
+      const rawD = assignArr[gId];
+      if (rawD >= 0) {
+        items.push({
+          d: (slotsPerDay === 2) ? (rawD & ~1) : rawD,
+          easy: (slotsPerDay === 2 && groupIsEasy) ? (groupIsEasy[gId] === 1) : true
+        });
+      }
     }
-    if (ds.length < 3) continue;
-    ds.sort((a, b) => a - b);
-    let run = 1, consecP = 0, prev = ds[0];
-    for (let i = 1; i < ds.length; i++) {
-      if (ds[i] === prev) continue;
-      if (gapMat[prev * numDays + ds[i]] === 0) {
+    if (items.length < 3) continue;
+    items.sort((a, b) => a.d - b.d);
+    let run = 1, consecP = 0, prev = items[0].d, prevBeforeCur = -1, curCount = 1, curAllEasy = items[0].easy;
+    for (let i = 1; i < items.length; i++) {
+      const curD = items[i].d;
+      if (curD === prev) {
+        curCount++;
+        if (!items[i].easy) curAllEasy = false;
+        continue;
+      }
+      if (slotsPerDay === 2 && curCount >= 2 && prevBeforeCur !== -1) {
+        const combT = curAllEasy ? hardTarget : Math.min(7, hardTarget + 1);
+        score += pairGapPenEpa(gapMat[prevBeforeCur * numDays + prev], combT) * mult;
+      }
+      if (gapMat[prev * numDays + curD] === 0) {
         consecP++;
         run++;
         if (run >= 3) {
@@ -1972,7 +2005,14 @@ function evaluatePayloadAssign(cfg, assignArr) {
       } else {
         run = 1;
       }
-      prev = ds[i];
+      prevBeforeCur = prev;
+      prev = curD;
+      curCount = 1;
+      curAllEasy = items[i].easy;
+    }
+    if (slotsPerDay === 2 && curCount >= 2 && prevBeforeCur !== -1) {
+      const combT = curAllEasy ? hardTarget : Math.min(7, hardTarget + 1);
+      score += pairGapPenEpa(gapMat[prevBeforeCur * numDays + prev], combT) * mult;
     }
     if (fairness && cCount >= 4 && consecP >= 2) {
       score += (consecP - 1) * 40 * mult;

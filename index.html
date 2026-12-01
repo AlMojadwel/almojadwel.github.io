@@ -2,13 +2,13 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>المُجدول | Smart Scheduler · 3.2.1</title><link rel="stylesheet" href="./style.css?v=3.2.1">
+<title>المُجدول | Smart Scheduler · 3.2.4</title><link rel="stylesheet" href="./style.css?v=3.2.4">
 </head>
 <body>
 <header>
   <div>
     <small id="hdrKicker">EXAM TIMETABLING PLATFORM</small>
-    <h1><span id="hdrTitle">المُجدول</span> <span class="ver-pill">3.2.1</span></h1>
+    <h1><span id="hdrTitle">المُجدول</span> <span class="ver-pill">3.2.4</span></h1>
     <p><span id="hdrSubtitle">منصة ذكية لتحليل وتقييم وإنشاء جداول الامتحانات الجامعية</span> · <span class="dev-credit-top" id="hdrCredit">إعداد وتطوير: م. عبدالهادي إبراهيم محروس</span></p>
   </div>
   <div class="header-actions">
@@ -19,7 +19,7 @@
     <button type="button" id="dhikrToggleBtn" class="btn-tut" title="إعدادات التذكير بالأذكار">🕌 أذكار: مفعّل</button>
     <button type="button" id="dhikrSoundBtn" class="btn-tut" title="تفعيل أو كتم صوت التنبيه">🔕 الصوت: صامت</button>
     <button type="button" id="startTutorialBtn" class="btn-tut">❓ دليل الاستخدام</button>
-    <div class="status" id="status">يعمل في المتصفح · 3.2.1</div>
+    <div class="status" id="status">يعمل في المتصفح · 3.2.4</div>
   </div>
 </header>
 <main>
@@ -147,6 +147,21 @@
       <button id="runEval" data-i18n="btn_run_eval">تقييم وإضافة للمقارنة</button>
       <button type="button" id="createManualScheduleBtn" style="background:#0f766e;color:#fff;" data-i18n="btn_create_manual">➕ إنشاء جدول يدوي من الصفر</button>
       <button type="button" id="clearCompareBtn" class="hidden" data-i18n="btn_clear_cmp">مسح قائمة المقارنة</button>
+    </div>
+    <div id="manualScheduleBox" class="manual-edit-box hidden" style="margin-top:10px;">
+      <h4 style="margin:0 0 8px;" data-i18n="manual_box_h4">📅 حدد فترة الامتحانات المبدئية للجدول اليدوي</h4>
+      <div class="grid" style="margin:8px 0;">
+        <label><span data-i18n="manual_start_lbl">تاريخ البداية</span><input id="manualStartDate" type="date"></label>
+        <label><span data-i18n="manual_end_lbl">تاريخ النهاية</span><input id="manualEndDate" type="date"></label>
+      </div>
+      <label class="inline-check" style="margin-bottom:8px;">
+        <input type="checkbox" id="manualRespectHolidays" checked> <span data-i18n="manual_holidays_lbl">استبعاد الإجازات والعطلات الأسبوعية المحددة في تبويب التقويم</span>
+      </label>
+      <small class="field-hint" style="display:block;margin-bottom:10px;" data-i18n="manual_box_hint">هذه أيام مبدئية لتبدأ بها فورًا — يمكنك بعد الإنشاء حذف أي يوم فارغ بزر (×) أو إضافة أيام جديدة بحرية.</small>
+      <div class="btn-row">
+        <button type="button" id="confirmCreateManualBtn" style="background:#0f766e;color:#fff;" data-i18n="btn_confirm_manual">إنشاء الجدول اليدوي الآن</button>
+        <button type="button" id="cancelCreateManualBtn" data-i18n="btn_cancel_manual">إلغاء</button>
+      </div>
     </div>
     <div id="compareTableWrap"></div>
     <div id="visualCompareWrap"></div>
@@ -348,7 +363,7 @@
 
 <footer>
   <div class="footer-dhikr" id="footerDhikr" title="اضغط لتغيير الذكر">✨ اللهم صلِّ وسلم وبارك على نبينا محمد ﷺ</div>
-  <div class="footer-credit" id="footerCredit">إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 3.2.1)</div>
+  <div class="footer-credit" id="footerCredit">إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 3.2.4)</div>
 </footer>
 
 <!-- Gentle Floating Dhikr Toast -->
@@ -363,10 +378,10 @@
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="./js/core.js?v=3.2.1"></script>
-<script src="./js/importers.js?v=3.2.1"></script>
-<script src="./js/solver_worker_code.js?v=3.2.1"></script>
-<script src="./js/solver_client.js?v=3.2.1"></script>
-<script src="./js/app.js?v=3.2.1"></script>
+<script src="./js/core.js?v=3.2.4"></script>
+<script src="./js/importers.js?v=3.2.4"></script>
+<script src="./js/solver_worker_code.js?v=3.2.4"></script>
+<script src="./js/solver_client.js?v=3.2.4"></script>
+<script src="./js/app.js?v=3.2.4"></script>
 </body>
 </html>

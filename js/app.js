@@ -165,8 +165,8 @@
   });
 
   // Static Browser Engine Status (No Server Required!)
-  state.serverVersion = '3.2.1';
-  if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 3.2.1', 'Browser Engine · 3.2.1');
+  state.serverVersion = '3.2.4';
+  if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 3.2.4', 'Browser Engine · 3.2.4');
 
   // Student Modal
   $('closeStudentModal').onclick = function () { $('studentModal').classList.add('hidden'); };
@@ -1977,29 +1977,46 @@
     } catch (e) { showError('report', e); }
   };
 
-  if ($('createManualScheduleBtn')) {
+  if ($('createManualScheduleBtn') && $('manualScheduleBox')) {
     $('createManualScheduleBtn').onclick = function () {
       try {
         if (!state.registrations) throw new Error(tr('استورد بيانات الطلاب أولًا من تبويب بيانات الطلاب والمواد.', 'Please import student registrations first from the Students & Courses tab.'));
+        var box = $('manualScheduleBox');
+        var isHidden = box.classList.contains('hidden');
+        if (isHidden) {
+          var sDef = ($('start') && $('start').value) ? $('start').value : todayLocalIso(7);
+          var eDef = ($('end') && $('end').value && $('end').value >= sDef)
+            ? $('end').value
+            : window.Core.ordinalToIso(window.Core.isoToOrdinal(sDef) + 14);
+          if ($('manualStartDate')) $('manualStartDate').value = sDef;
+          if ($('manualEndDate')) $('manualEndDate').value = eDef;
+        }
+        box.classList.toggle('hidden');
+      } catch (e) { showError('report', e); }
+    };
+  }
+  if ($('cancelCreateManualBtn') && $('manualScheduleBox')) {
+    $('cancelCreateManualBtn').onclick = function () {
+      $('manualScheduleBox').classList.add('hidden');
+    };
+  }
+  if ($('confirmCreateManualBtn')) {
+    $('confirmCreateManualBtn').onclick = function () {
+      try {
+        if (!state.registrations) throw new Error(tr('استورد بيانات الطلاب أولًا من تبويب بيانات الطلاب والمواد.', 'Please import student registrations first from the Students & Courses tab.'));
+        var sVal = $('manualStartDate') ? $('manualStartDate').value : '';
+        var eVal = $('manualEndDate') ? $('manualEndDate').value : '';
+        if (!sVal || !eVal || sVal > eVal) {
+          throw new Error(tr('يرجى تحديد تاريخ بداية ونهاية صحيحين للجدول اليدوي.', 'Please select valid start and end dates for the manual schedule.'));
+        }
         readCourseSettings();
         readTargetsFromUI();
-        // Pre-populate eligible exam days from Calendar Setup so the user can drag & drop immediately
-        var initDates = [];
-        try {
-          var mode = getCalendarMode();
-          var startV = $('start') ? $('start').value : '';
-          var endV = $('end') ? $('end').value : '';
-          var blocked = getBlockedWeekdays();
-          var allH = getRegularHolidays().concat(getNonStudyHolidays());
-          if (mode === 'fixed' && startV && endV && startV <= endV) {
-            initDates = window.Core.eligibleDates(startV, endV, blocked, allH);
-          } else if (startV) {
-            var hDays = Math.min(30, Number($('maxHorizon') ? $('maxHorizon').value : 25) || 25);
-            initDates = window.Core.eligibleDatesHorizon(startV, hDays, blocked, allH).dates.slice(0, 14);
-          }
-        } catch (_) {}
+        var respectH = $('manualRespectHolidays') ? $('manualRespectHolidays').checked : true;
+        var blocked = respectH ? getBlockedWeekdays() : [];
+        var allH = respectH ? getRegularHolidays().concat(getNonStudyHolidays()) : [];
+        var initDates = window.Core.eligibleDates(sVal, eVal, blocked, allH);
         if (!initDates.length) {
-          initDates = window.Core.eligibleDatesHorizon(todayLocalIso(7), 16, [4], []).dates.slice(0, 10);
+          throw new Error(tr('لا توجد أيام متاحة ضمن الفترة المختارة (جميعها إجازات). وسّع الفترة أو ألغِ استبعاد الإجازات.', 'No eligible days found in the selected range (all blocked/holidays). Widen the range or uncheck holiday exclusion.'));
         }
         var emptySched = {};
         var cmpEvalOpts = Object.assign({}, getEvalOptions(), { twoPeriodMode: false });
@@ -2020,6 +2037,7 @@
         });
         state.activeCompareIdx = state.comparedSchedules.length - 1;
         if ($('scheduleLabel')) $('scheduleLabel').value = '';
+        if ($('manualScheduleBox')) $('manualScheduleBox').classList.add('hidden');
         renderComparisonTable();
         renderEvaluationDetail(state.comparedSchedules[state.activeCompareIdx]);
         if ($('report')) $('report').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -3291,6 +3309,13 @@
     hint_sched_csv: 'CSV with course and date (YYYY-MM-DD) columns.',
     btn_run_eval: 'Evaluate & Add to Comparison',
     btn_create_manual: '➕ Create Manual Schedule from Scratch',
+    manual_box_h4: '📅 Choose Initial Exam Date Range for Manual Schedule',
+    manual_start_lbl: 'Start Date',
+    manual_end_lbl: 'End Date',
+    manual_holidays_lbl: 'Exclude weekly off-days & holidays configured in the Calendar tab',
+    manual_box_hint: 'These are initial days to get you started — you can freely delete empty days (×) or add new days afterward.',
+    btn_confirm_manual: 'Create Manual Schedule Now',
+    btn_cancel_manual: 'Cancel',
     btn_clear_cmp: 'Clear Comparison List',
     cal_h2: 'Calendar Setup',
     cal_p: 'Choose auto or fixed exam period, set weekly off days and exceptional holidays (distinguishing study vs non-study holidays like Eid).',
@@ -3380,13 +3405,13 @@
       }
     });
     if ($('hdrTitle')) $('hdrTitle').textContent = currentLang === 'en' ? 'Smart Scheduler' : 'المُجدول';
-    document.title = currentLang === 'en' ? 'Smart Scheduler · 3.2.1' : 'المُجدول | Smart Scheduler · 3.2.1';
+    document.title = currentLang === 'en' ? 'Smart Scheduler · 3.2.4' : 'المُجدول | Smart Scheduler · 3.2.4';
     if ($('langToggleBtn')) $('langToggleBtn').textContent = currentLang === 'en' ? '🌐 عربي' : '🌐 EN';
     if ($('hdrSubtitle')) $('hdrSubtitle').textContent = currentLang === 'en' ? 'Smart University Exam Timetabling & Evaluation Platform' : 'منصة ذكية لتحليل وتقييم وإنشاء جداول الامتحانات الجامعية';
     if ($('hdrCredit')) $('hdrCredit').textContent = currentLang === 'en' ? 'Developed by: Eng. Abdelhady Ibrahim Mahrous' : 'إعداد وتطوير: م. عبدالهادي إبراهيم محروس';
-    if ($('footerCredit')) $('footerCredit').innerHTML = currentLang === 'en' ? 'Developed by: <b>Eng. Abdelhady Ibrahim Mahrous</b> · Smart Scheduler (v3.2.1)' : 'إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 3.2.1)';
+    if ($('footerCredit')) $('footerCredit').innerHTML = currentLang === 'en' ? 'Developed by: <b>Eng. Abdelhady Ibrahim Mahrous</b> · Smart Scheduler (v3.2.4)' : 'إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 3.2.4)';
     if ($('startTutorialBtn')) $('startTutorialBtn').textContent = currentLang === 'en' ? '❓ Tutorial' : '❓ دليل الاستخدام';
-    if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 3.2.1', 'Browser Engine · 3.2.1');
+    if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 3.2.4', 'Browser Engine · 3.2.4');
     if ($('scheduleLabel')) $('scheduleLabel').placeholder = tr('مثال: الجدول المقترح أ', 'e.g., Proposed Schedule A');
     if ($('ovReason')) $('ovReason').placeholder = tr('اختياري — مثال: طلب رئيس القسم', 'Optional — e.g., Department request');
     if ($('maxStudentsPerDay')) $('maxStudentsPerDay').placeholder = tr('بدون حد — مثال: 220', 'No limit — e.g., 220');
@@ -3456,7 +3481,7 @@
 
   function collectAppPrefs() {
     return {
-      version: '3.2.1',
+      version: '3.2.4',
       timeLimit: Number($('timeLimit') ? $('timeLimit').value : 60) || 60,
       unlimitedTime: !!($('unlimitedTime') && $('unlimitedTime').checked),
       autoStopPlateau: !!($('autoStopPlateau') && $('autoStopPlateau').checked),
@@ -3594,7 +3619,7 @@
     if (!state.registrations || !Object.keys(state.registrations).length) return;
     try {
       var payload = {
-        version: '3.2.1',
+        version: '3.2.4',
         savedAt: Date.now(),
         activeTab: state.activeTab || 'data',
         registrations: state.registrations,

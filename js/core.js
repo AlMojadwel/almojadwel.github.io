@@ -120,8 +120,15 @@
     var fairness = (options.fairnessMultiConsec !== undefined)
       ? !!options.fairnessMultiConsec
       : (options.fairness_multi_consec !== undefined ? !!options.fairness_multi_consec : true);
+    var twoPeriodMode = !!(options.twoPeriodMode || options.two_period_mode);
+    var allowEasyMediumSameDay = !!(options.allowEasyMediumSameDay || options.allow_easy_medium_same_day);
+    var rawPm = options.twoPeriodPenaltyMode || options.two_period_penalty_mode || 'emergency';
+    var twoPeriodPenaltyMode = (rawPm === 'balanced' || rawPm === 'flexible') ? rawPm : 'emergency';
     var targets = normalizeDifficultyTargets(difficultyTargets);
     var cTargets = normalizeCourseTargets(courseTargets);
+    var hardT = targets.hard !== undefined ? targets.hard : 3;
+    var penEE = twoPeriodMode ? sameDayPairPolicy('easy', 'easy', allowEasyMediumSameDay, twoPeriodPenaltyMode).penalty : 0;
+    var penEM = (twoPeriodMode && allowEasyMediumSameDay) ? sameDayPairPolicy('easy', 'medium', true, twoPeriodPenaltyMode).penalty : 0;
 
     var worstTotal = 0;
     var evalStudents = 0;
@@ -133,11 +140,15 @@
       if (k === 0) return;
       evalStudents++;
       if (k < 2) return;
-      // Sort targets ascending so placing them on k consecutive days (0..k-1) maximizes worst-case penalty
+      // Sort targets ascending (by rearrangement inequality, maximizes sum of gap penalties).
+      // In 1-period mode, exams i < j are on distinct days so gap >= j - i - 1.
+      // In 2-period mode, at most 2 exams share a day, so {i..j} spans >= ceil((j - i + 1)/2) days,
+      // guaranteeing any cross-day pair has gap >= max(0, ceil((j - i + 1)/2) - 2).
       var tList = enrolled.map(function (c) { return resolveCourseTarget(c, difficulties, targets, cTargets); }).sort(function (a, b) { return a - b; });
       for (var i = 0; i < k; i++) {
         for (var j = i + 1; j < k; j++) {
-          worstTotal += pairGapPenalty(j - i - 1, tList[j]);
+          var minGap = twoPeriodMode ? Math.max(0, Math.ceil((j - i + 1) / 2) - 2) : (j - i - 1);
+          worstTotal += pairGapPenalty(minGap, tList[j]);
         }
       }
       if (fairness && k >= 4) {
@@ -145,6 +156,22 @@
       }
       if (c3Mode === 'soft' && k >= 3) {
         worstTotal += (k - 2) * 250;
+      }
+      if (twoPeriodMode) {
+        var eCnt = 0, mCnt = 0;
+        for (var ei = 0; ei < k; ei++) {
+          var df = String(difficulties[enrolled[ei]] || 'medium').toLowerCase();
+          if (df === 'easy') eCnt++;
+          else if (df === 'medium') mCnt++;
+        }
+        var emPairs = allowEasyMediumSameDay ? Math.min(eCnt, mCnt) : 0;
+        var eePairs = Math.floor((eCnt - emPairs) / 2);
+        if (emPairs > 0) {
+          worstTotal += emPairs * (penEM + pairGapPenalty(0, Math.min(7, hardT + 1)));
+        }
+        if (eePairs > 0) {
+          worstTotal += eePairs * (penEE + pairGapPenalty(0, hardT));
+        }
       }
     });
     return { worst_possible_penalty: worstTotal, evaluated_student_count: evalStudents };
@@ -707,7 +734,7 @@
       !hardC3Violated
     );
 
-    var worstInfo = computeWorstPossiblePenalty(registrations, difficulties, examRequired, targets, cTargets, { consecutive3Mode: c3Mode, fairnessMultiConsec: fairness });
+    var worstInfo = computeWorstPossiblePenalty(registrations, difficulties, examRequired, targets, cTargets, { consecutive3Mode: c3Mode, fairnessMultiConsec: fairness, twoPeriodMode: twoPeriodActive, allowEasyMediumSameDay: allowEasyMediumSameDay, twoPeriodPenaltyMode: twoPeriodPenaltyMode });
     var wMax = worstInfo.worst_possible_penalty;
     var evalStudCnt = Object.keys(studentDates).length;
     var globalQualityIdx = wMax > 0

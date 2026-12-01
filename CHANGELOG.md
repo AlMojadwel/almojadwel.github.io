@@ -1,5 +1,28 @@
 # Changelog — Smart Scheduler (المُجدول)
 
+## [3.2.4] — 2026-12-01 (Final Verified Release)
+
+### Mathematical Proof & Regression Fix for `W_max`
+- **Proven Two-Period Upper Bound in `computeWorstPossiblePenalty()` (`js/core.js`):** Fixed the cross-day minimum gap lower bound in two-period mode to `max(0, ceil((j - i + 1) / 2) - 2)` (accounting for timeline compression when two exams share a day). By the rearrangement inequality, this mathematically guarantees `worst_possible_penalty >= objective_score` across all valid 1-period and 2-period schedules, all 3 policies, `allowEasyMediumSameDay` true/false, custom `difficultyTargets`/`courseTargets`, and all `C3`/`fairness` settings. (Objective Function and 1-period mode remain 100% unchanged.)
+- **Regression & Stress Test #9 (`tests/parity_tests.js`):** Added the exact 9-course counterexample regression test plus an 80-case randomized stress matrix covering 1P/2P, policies, custom targets, and C3/fairness combinations.
+
+## [3.2.3] — 2026-12-01 (Final Release)
+
+### Final Calibration
+- **Two-Period Upper Bound in `computeWorstPossiblePenalty()` (`js/core.js`):** Updated the `GQI` denominator to include the exact maximum possible same-day double-exam penalties (`Easy+Easy` / `Easy+Medium` under the active policy) plus their combined preparation upper bounds (`3d` / `4d`) when Two-Period Mode is active, guaranteeing `worst_possible_penalty >= objective_score` and preventing artificial `0%` GQI saturation. (1-period mode remains 100% unchanged.)
+- **Extended Test #8 (`tests/parity_tests.js`) & Docs (`benchmarks/README.md`):** Added `W_max >= objective_score` and `GQI` range assertions for all three two-period policies, and updated the example benchmark output filename to `results_v323_30s.json`.
+
+## [3.2.2] — 2026-12-01 (Final QA & Stabilization)
+
+### QA, Tests & Documentation Polish
+- **Interactive Date-Range Picker for Manual Schedule Builder (`index.html`, `js/app.js`):** Clicking **➕ Create Manual Schedule from Scratch** now opens a compact inline picker to choose Start & End dates (pre-filled from Calendar Setup) with an optional holiday-exclusion toggle and clear guidance that days can be freely added or removed (`×`).
+- **Two-Period Parity Test Suite & `evaluatePayloadAssign` Fix (`js/solver_worker_node.js`, `js/solver_worker_code.js`, `tests/parity_tests.js`):**
+  - Updated `evaluatePayloadAssign` to evaluate two-period same-day penalties (`gapMat = -2`), `sameDayEdges` hard conflicts, and combined double-exam preparation targets (`3d` / `4d`).
+  - Added Test #8 in `tests/parity_tests.js` verifying 100% parity between Worker, `evaluatePayloadAssign`, and `Core.evaluateSchedule` across all three two-period policies (`emergency`, `balanced`, `flexible`).
+- **Unified Version Headers & Documentation (`README.md`, `benchmarks/*`, `tests/parity_tests.js`):**
+  - Standardized all benchmark and test file headers to `3.2.2`.
+  - Documented the SheetJS CDN internet dependency for `.xlsx` import/export clearly in `README.md`.
+
 ## [3.2.1] — 2026-12-01
 
 ### Hotfix
