@@ -4,7 +4,7 @@
 
 ## 1. Project Identity & Lineage
 - **Name:** Smart Scheduler (المُجدول)
-- **Current Version:** `3.5.12` (Updated: December 2026)
+- **Current Version:** `3.5.13` (Updated: December 2026)
 - **Developer:** Eng. Abdelhady Ibrahim Mahrous (`https://github.com/engabdelhadymahrous`)
 - **Origin / Lineage:** Evolution and full web expansion of **Automated AI Exam Scheduler** (Jan – Apr 2026) engineered by **Eng. Abdullah Ibrahim Mahrous** (`https://abdullah-schedular-project.netlify.app/`), which pioneered Python-based CSP backtracking + max-clique heuristics and a multi-threaded Tkinter 2D conflict matrix GUI.
 - **Deployment Target:** 100% static client-side web app hosted on **GitHub Pages** (zero backend, zero database, zero server costs, compatible with older college PCs; SheetJS is loaded via jsDelivr CDN). Optional lightweight Cloudflare Worker (`cloudflare/student_portal_worker.js`) enables short Student Portal share URLs.
@@ -16,12 +16,12 @@
 | File | Responsibility |
 | :--- | :--- |
 | `index.html` | Main single-page UI (RTL Arabic default + EN toggle, Simple/Advanced mode, collapsible Generate accordions, persistent Live Progress controls, modals). |
-| `student.html` | Standalone bilingual Student Portal page (ID-only lookup, personal timetable & study gaps, dark mode, print support). |
+| `student.html` | Standalone bilingual mobile-first Student Portal page (responsive exam cards on mobile + table on desktop/print, ID-only lookup with auto-remember, Copy-as-Text, serene Dhikr & Tasbih card, dark mode). |
 | `style.css` | Light/dark themes, responsive grids, print layout, modals (layered `#studentModal` at `z-index: 1050`), compact metric cards, clickable consecutive pills, before/after diff banner. |
 | `js/site_config.js` | Deployment & developer config (`developerLinkedIn`, `portalShortenerUrl` for Cloudflare Worker short links). |
 | `js/about.js` | Standalone bilingual "About" modal module (reads `window.SITE_CONFIG`). |
 | `js/portal_share.js` | Generates compressed/shortened Student Portal share links (anonymized IDs + dates only) and preview modal. |
-| `js/student_portal.js` | Client-side decoder & UI controller for `student.html` (bilingual AR/EN, dark mode, ID lookup, `#spLoadStatus` error/status banners). |
+| `js/student_portal.js` | Client-side decoder & resilient loader for `student.html` (auto-normalizes Worker URL, sanitizes `?id=`, 3-attempt retry with `cache: no-store` for KV propagation, mobile cards, Copy-as-Text, synced Dhikr widget). |
 | `cloudflare/student_portal_worker.js` | Optional Cloudflare Worker + KV URL shortener for clean Student Portal links. |
 | `js/core.js` | Pure deterministic mathematical engine: calendar/gap math, `pairGapPenalty`, `multiConsecPenalty`, `resolveStudentWeight`, `computeWorstPossiblePenalty` (`W_max`), conflict graph builder, and `evaluateSchedule` (returns unweighted `objective_score`, internal `weighted_objective_score`, `global_quality_index`, `stress_rank`). |
 | `js/importers.js` | Flexible Excel/CSV/HTML-XLS registration & schedule importer (auto-detects Arabic/English headers including `student_levels` & Ibn Al-Haytham reports). |

@@ -1,4 +1,4 @@
-// Smart Scheduler 3.5.12 — Automated Importer Tests (Node.js)
+// Smart Scheduler 3.5.13 — Automated Importer Tests (Node.js)
 // Run with: node tests/importer_tests.js
 
 const assert = require('assert');

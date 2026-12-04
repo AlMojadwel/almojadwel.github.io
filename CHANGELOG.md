@@ -1,5 +1,17 @@
 # Changelog — Smart Scheduler (المُجدول)
 
+## [3.5.13] — 2026-12-04 (Mobile-First Student Portal, Resilient Short-Link Loader & Serene Dhikr Widget)
+
+### Improvements & Fixes
+- **Resilient Short-Link Loading (`js/student_portal.js`, `js/portal_share.js`, `js/site_config.js`):**
+  - Added automatic `https://` normalization for `studentPortalWorkerUrl` and sanitized `?id=` parameters against trailing punctuation from chat apps (WhatsApp/Telegram).
+  - Added 3-attempt automatic retry with backoff (`cache: 'no-store'`) to eliminate temporary `404` errors caused by Cloudflare KV edge propagation or mobile network hiccups, plus a one-tap **«🔄 إعادة المحاولة»** button.
+  - Pre-configured `studentPortalWorkerUrl` in `js/site_config.js` and bumped `?v=3.5.13` to bust stale mobile caches.
+- **Mobile-First Student Portal (`student.html`, `js/student_portal.js`):**
+  - Added responsive **Mobile Exam Cards** on screens ≤ 640px (eliminating horizontal table scrolling), with color-coded left/right accent bars (blue = 1st exam, green = comfortable gap, amber = consecutive/double day), 48px tap targets, `16px` input font to prevent iOS zoom, **Copy My Schedule as Text** button, and auto-remember of the student's last searched ID.
+- **Serene Dhikr & Tasbih Card (`student.html`, `js/student_portal.js`):**
+  - Added an interactive Islamic Remembrance & exam du'a card with a synced Tasbih counter (`scheduler3000_dhikr_prefs_v1`) and one-tap cycling.
+
 ## [3.5.12] — 2026-12-04 (Importer Test Suite Fix & Import Instruction Text Alignment)
 
 ### Fixes

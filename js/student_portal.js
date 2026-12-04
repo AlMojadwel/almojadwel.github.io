@@ -1,10 +1,38 @@
-// Smart Scheduler (المُجدول) — Student Exam Portal (Privacy-First)
+// Smart Scheduler (المُجدول) — Student Exam Portal (Mobile-First + Resilient Loader + Dhikr)
 (function (global) {
   'use strict';
 
   var currentLang = (localStorage.getItem('smart_scheduler_lang') === 'en') ? 'en' : 'ar';
+  var LAST_ID_KEY = 'smart_scheduler_portal_last_sid_v1';
+  var DHIKR_PREF_KEY = 'scheduler3000_dhikr_prefs_v1';
   var portalData = null;
   var lastStatusState = null;
+
+  var ADHKAR_LIST = [
+    'اللهم صلِّ وسلم وبارك على نبينا محمد ﷺ',
+    'اللهم لا سهل إلا ما جعلته سهلًا، وأنت تجعل الحزن إذا شئت سهلًا',
+    'سبحان الله وبحمده، سبحان الله العظيم',
+    'أستغفر الله العظيم الذي لا إله إلا هو الحي القيوم وأتوب إليه',
+    'لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير',
+    'لا حول ولا قوة إلا بالله العلي العظيم',
+    'الحمد لله حمدًا كثيرًا طيبًا مباركًا فيه',
+    'ربِّ اشرح لي صدري ويسّر لي أمري'
+  ];
+
+  var dhikrIdx = Math.floor(Math.random() * ADHKAR_LIST.length);
+  var dhikrPrefs = { enabled: true, sound: false, count: 0 };
+  try {
+    var savedD = JSON.parse(localStorage.getItem(DHIKR_PREF_KEY) || 'null');
+    if (savedD && typeof savedD === 'object') {
+      dhikrPrefs.enabled = savedD.enabled !== false;
+      dhikrPrefs.sound = !!savedD.sound;
+      dhikrPrefs.count = Number(savedD.count) || 0;
+    }
+  } catch (_) {}
+
+  function saveDhikrPrefs() {
+    try { localStorage.setItem(DHIKR_PREF_KEY, JSON.stringify(dhikrPrefs)); } catch (_) {}
+  }
 
   function $(id) { return document.getElementById(id); }
   function tr(ar, en) { return currentLang === 'en' ? en : ar; }
@@ -12,6 +40,21 @@
     return String(str || '').replace(/[&<>"']/g, function (m) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
     });
+  }
+
+  function normalizeWorkerUrl(rawUrl) {
+    var u = String(rawUrl || '').trim();
+    if (!u) return '';
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    return u.replace(/\/+$/, '');
+  }
+
+  function sanitizeShortId(rawId) {
+    return String(rawId || '').trim().replace(/[^a-zA-Z0-9_-].*$/, '');
+  }
+
+  function sleep(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
 
   function base64UrlToBytes(b64u) {
@@ -69,6 +112,45 @@
     return Math.max(0, raw - ex);
   }
 
+  function syncDhikrUI() {
+    if ($('spDhikrText')) {
+      $('spDhikrText').textContent = '✨ ' + ADHKAR_LIST[dhikrIdx % ADHKAR_LIST.length];
+    }
+    if ($('spDhikrCount')) {
+      $('spDhikrCount').textContent = String(dhikrPrefs.count);
+    }
+    if ($('spDhikrNextBtn')) {
+      $('spDhikrNextBtn').textContent = tr('🔄 ذكر آخر', '🔄 Next Dhikr');
+    }
+    if ($('spDhikrCountBtn')) {
+      $('spDhikrCountBtn').innerHTML = tr('📿 سبّحت', '📿 Count') + ' (<span id="spDhikrCount">' + dhikrPrefs.count + '</span>)';
+    }
+  }
+
+  function setStatusBanner(stateObj) {
+    lastStatusState = stateObj;
+    var statusEl = $('spLoadStatus');
+    if (!statusEl) return;
+    if (!stateObj) {
+      statusEl.className = 'hidden';
+      statusEl.innerHTML = '';
+      return;
+    }
+    statusEl.className = stateObj.cls;
+    if (stateObj.retry) {
+      statusEl.innerHTML =
+        '<div class="sp-msg-row">' +
+          '<span>' + esc(tr(stateObj.ar, stateObj.en)) + '</span>' +
+          '<button type="button" id="spRetryBtn" class="sp-btn-sec">' + esc(tr('🔄 إعادة المحاولة', '🔄 Retry')) + '</button>' +
+        '</div>';
+      if ($('spRetryBtn')) {
+        $('spRetryBtn').onclick = function () { loadPortalData(); };
+      }
+    } else {
+      statusEl.textContent = tr(stateObj.ar, stateObj.en);
+    }
+  }
+
   function applyLangUI() {
     document.documentElement.lang = currentLang;
     document.documentElement.dir = currentLang === 'en' ? 'ltr' : 'rtl';
@@ -80,10 +162,8 @@
     if ($('spCodeInput')) $('spCodeInput').placeholder = tr('مثال: 20240015', 'e.g., 20240015');
     if ($('spSearchBtn')) $('spSearchBtn').textContent = tr('🔍 عرض جدولي', '🔍 View My Schedule');
     if ($('spPrivacyNote')) $('spPrivacyNote').textContent = tr('🔒 للخصوصية: يتم البحث بكود الطالب فقط دون عرض أسماء أو بيانات طلاب آخرين.', '🔒 Privacy: Search is by Student ID only; no names or other students’ schedules are shown.');
-    if (lastStatusState && $('spLoadStatus')) {
-      $('spLoadStatus').className = lastStatusState.cls;
-      $('spLoadStatus').textContent = tr(lastStatusState.ar, lastStatusState.en);
-    }
+    syncDhikrUI();
+    if (lastStatusState) setStatusBanner(lastStatusState);
   }
 
   function renderStudentSchedule(sidRaw) {
@@ -116,6 +196,8 @@
       return;
     }
 
+    try { localStorage.setItem(LAST_ID_KEY, sid); } catch (_) {}
+
     var nonStudyOrds = (portalData.n || []).map(isoToOrd);
     var items = idxs.map(function (ci) {
       var rawSlot = String(portalData.s[ci] || '');
@@ -143,41 +225,79 @@
 
     var firstDate = items[0].date;
     var lastDate = items[items.length - 1].date;
+    var copyLines = [tr('📅 جدول امتحانات الطالب: ', '📅 Exam Schedule for Student: ') + sid];
 
-    var rowsHtml = items.map(function (it, idx) {
+    var rowsHtml = '';
+    var mobileCardsHtml = '';
+
+    items.forEach(function (it, idx) {
       var prevO = prevOrdMap[it.ord];
       var gap = prevO !== undefined ? effectiveGap(prevO, it.ord, nonStudyOrds) : null;
       var isDoubleDay = (dateCounts[it.date] || 0) >= 2;
-      var gapBadge = '';
+      var gapText = '';
+      var gapCls = 'sp-b-green';
+      var itemStateCls = '';
       if (gap === null) {
-        gapBadge = '<span class="sp-badge sp-b-blue">' + esc(tr('أول امتحان', 'First Exam')) + '</span>';
+        gapText = tr('أول امتحان', 'First Exam');
+        gapCls = 'sp-b-blue';
+        itemStateCls = ' is-first';
       } else if (gap === 0) {
-        gapBadge = '<span class="sp-badge sp-b-amber">' + esc(tr('0 يوم (يوم متتالٍ)', '0 days (Back-to-back)')) + '</span>';
+        gapText = tr('0 يوم (يوم متتالٍ)', '0 days (Back-to-back)');
+        gapCls = 'sp-b-amber';
+        itemStateCls = ' is-warn';
       } else if (gap === 1) {
-        gapBadge = '<span class="sp-badge sp-b-green">' + esc(tr('يوم مذاكرة واحد', '1 study day')) + '</span>';
+        gapText = tr('يوم مذاكرة واحد', '1 study day');
       } else {
-        gapBadge = '<span class="sp-badge sp-b-green">' + esc(gap + ' ' + tr('أيام مذاكرة', 'study days')) + '</span>';
+        gapText = gap + ' ' + tr('أيام مذاكرة', 'study days');
       }
+      if (isDoubleDay) itemStateCls = ' is-warn';
+
+      var gapBadge = '<span class="sp-badge ' + gapCls + '">' + esc(gapText) + '</span>';
+      var perText = hasAnyPeriod ? (it.period === 2 ? tr('فترة 2', 'Period 2') : tr('فترة 1', 'Period 1')) : '';
       var perBadge = hasAnyPeriod
-        ? (' <span class="sp-badge ' + (isDoubleDay ? 'sp-b-amber' : 'sp-b-blue') + '">' + esc(it.period === 2 ? tr('فترة 2', 'Period 2') : tr('فترة 1', 'Period 1')) + '</span>')
+        ? (' <span class="sp-badge ' + (isDoubleDay ? 'sp-b-amber' : 'sp-b-blue') + '">' + esc(perText) + '</span>')
         : '';
-      return '<tr>' +
+
+      copyLines.push((idx + 1) + '. ' + it.course + ' — ' + dayName(it.date) + ' ' + it.date + (perText ? (' (' + perText + ')') : '') + ' [' + gapText + ']');
+
+      rowsHtml += '<tr>' +
         '<td class="sp-num">' + (idx + 1) + '</td>' +
         '<td><b>' + esc(it.course) + '</b></td>' +
         '<td><b>' + esc(dayName(it.date)) + '</b> <span class="sp-date-sub">' + esc(it.date) + '</span>' + perBadge + '</td>' +
         '<td>' + gapBadge + '</td>' +
       '</tr>';
-    }).join('');
 
+      mobileCardsHtml +=
+        '<div class="sp-exam-item' + itemStateCls + '">' +
+          '<div class="sp-exam-top">' +
+            '<div class="sp-exam-title">' + esc(it.course) + '</div>' +
+            '<span class="sp-exam-idx">' + (idx + 1) + '</span>' +
+          '</div>' +
+          '<div class="sp-exam-meta">' +
+            '<div class="sp-exam-date">📅 ' + esc(dayName(it.date)) + ' <span class="sp-date-sub">' + esc(it.date) + '</span>' + perBadge + '</div>' +
+            '<div>' + gapBadge + '</div>' +
+          '</div>' +
+        '</div>';
+    });
+
+    var arrow = currentLang === 'en' ? ' → ' : ' ← ';
     out.innerHTML =
       '<div class="sp-card">' +
         '<div class="sp-card-head">' +
           '<div>' +
-            '<h2 style="margin:0 0 4px;">' + esc(tr('جدول الطالب: ', 'Student Timetable: ')) + '<span class="sp-id-pill">' + esc(sid) + '</span></h2>' +
-            '<div class="sp-sub-meta">' + esc(tr('عدد الامتحانات: ', 'Exams: ')) + '<b>' + items.length + '</b> · ' + esc(tr('الفترة: ', 'Range: ')) + '<b>' + esc(firstDate) + ' → ' + esc(lastDate) + '</b></div>' +
+            '<h2 style="margin:0 0 4px;font-size:19px;">' + esc(tr('جدول الطالب: ', 'Student Timetable: ')) + '<span class="sp-id-pill">' + esc(sid) + '</span></h2>' +
+            '<div class="sp-sub-meta">' +
+              '<span class="sp-meta-chip">📚 ' + items.length + ' ' + esc(tr('امتحانات', 'exams')) + '</span>' +
+              '<span class="sp-meta-chip">🗓️ ' + esc(firstDate + arrow + lastDate) + '</span>' +
+            '</div>' +
           '</div>' +
-          '<button type="button" id="spPrintBtn" class="sp-btn-sec no-print">' + esc(tr('🖨️ طباعة / حفظ PDF', '🖨️ Print / Save PDF')) + '</button>' +
+          '<div class="sp-card-actions no-print">' +
+            '<button type="button" id="spCopyTextBtn" class="sp-btn-sec sp-btn-outline">' + esc(tr('📋 نسخ جدولي', '📋 Copy Text')) + '</button>' +
+            '<button type="button" id="spPrintBtn" class="sp-btn-sec">' + esc(tr('🖨️ طباعة / PDF', '🖨️ Print / PDF')) + '</button>' +
+          '</div>' +
         '</div>' +
+        '<div id="spCopyToast" class="sp-copy-toast hidden"></div>' +
+        '<div class="sp-mobile-list">' + mobileCardsHtml + '</div>' +
         '<div class="sp-table-wrap">' +
           '<table class="sp-table">' +
             '<thead><tr>' +
@@ -194,49 +314,98 @@
     if ($('spPrintBtn')) {
       $('spPrintBtn').onclick = function () { window.print(); };
     }
+    if ($('spCopyTextBtn')) {
+      $('spCopyTextBtn').onclick = function () {
+        var txt = copyLines.join('\n');
+        var doneMsg = tr('✓ تم نسخ جدولك بنجاح — يمكنك لصقه في الملاحظات أو واتساب.', '✓ Schedule copied — paste it into Notes or WhatsApp.');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function () {
+            if ($('spCopyToast')) { $('spCopyToast').textContent = doneMsg; $('spCopyToast').classList.remove('hidden'); }
+          }).catch(function () {});
+        }
+      };
+    }
+  }
+
+  async function fetchShortPortalWithRetry(wUrl, shortId) {
+    var maxAttempts = 3;
+    var lastErr = null;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        var url = wUrl + '/get?id=' + encodeURIComponent(shortId) + (attempt > 1 ? ('&_r=' + Date.now()) : '');
+        var r = await fetch(url, { cache: 'no-store' });
+        if (r.ok) {
+          return await r.json();
+        }
+        if (r.status === 404 && attempt < maxAttempts) {
+          await sleep(1200 * attempt);
+          continue;
+        }
+        var err = new Error(r.status === 404 ? 'NOT_FOUND' : ('HTTP_' + r.status));
+        err.code = r.status === 404 ? 'NOT_FOUND' : 'SERVER';
+        throw err;
+      } catch (e) {
+        lastErr = e;
+        if (e && e.code === 'NOT_FOUND' && attempt >= maxAttempts) throw e;
+        if (attempt < maxAttempts) {
+          await sleep(1000 * attempt);
+        }
+      }
+    }
+    throw lastErr || new Error('NETWORK');
   }
 
   async function loadPortalData() {
-    var statusEl = $('spLoadStatus');
+    setStatusBanner({
+      cls: 'sp-msg sp-info',
+      ar: '⏳ جاري تحميل بيانات جدول الامتحانات...',
+      en: '⏳ Loading exam timetable data...'
+    });
     try {
       var params = new URLSearchParams(window.location.search);
-      var shortId = params.get('id');
-      if (shortId && global.SITE_CONFIG && global.SITE_CONFIG.studentPortalWorkerUrl) {
-        var wUrl = String(global.SITE_CONFIG.studentPortalWorkerUrl).replace(/\/+$/, '');
-        var r = await fetch(wUrl + '/get?id=' + encodeURIComponent(shortId));
-        if (!r.ok) throw new Error(tr('الرابط غير صالح أو انتهت صلاحيته.', 'Link is invalid or expired.'));
-        portalData = await r.json();
+      var shortId = sanitizeShortId(params.get('id'));
+      var wUrl = normalizeWorkerUrl(global.SITE_CONFIG && global.SITE_CONFIG.studentPortalWorkerUrl);
+
+      if (shortId && wUrl) {
+        portalData = await fetchShortPortalWithRetry(wUrl, shortId);
       } else if (window.location.hash) {
         portalData = await decodeHashPayload(window.location.hash);
       }
 
       if (!portalData || !portalData.e) {
-        lastStatusState = {
+        setStatusBanner({
           cls: 'sp-msg sp-warn',
           ar: 'هذا الرابط لا يحتوي على بيانات جدول امتحانات. يُرجى فتح الرابط المرسل من شؤون الطلاب.',
           en: 'This link does not contain timetable data. Please open the official link shared by Student Affairs.'
-        };
-        if (statusEl) {
-          statusEl.className = lastStatusState.cls;
-          statusEl.textContent = tr(lastStatusState.ar, lastStatusState.en);
-        }
+        });
         if ($('spSearchForm')) $('spSearchForm').classList.add('hidden');
         return;
       }
 
-      lastStatusState = null;
-      if (statusEl) statusEl.classList.add('hidden');
+      setStatusBanner(null);
+      if ($('spSearchForm')) $('spSearchForm').classList.remove('hidden');
       applyLangUI();
+
+      // Auto-fill last searched Student ID if it exists in this cohort
+      try {
+        var prevSid = localStorage.getItem(LAST_ID_KEY);
+        if (prevSid && $('spCodeInput') && !$('spCodeInput').value && portalData.e[prevSid]) {
+          $('spCodeInput').value = prevSid;
+          renderStudentSchedule(prevSid);
+        }
+      } catch (_) {}
     } catch (err) {
-      lastStatusState = {
+      var isNotFound = err && err.code === 'NOT_FOUND';
+      setStatusBanner({
         cls: 'sp-msg sp-err',
-        ar: (err && err.message) ? err.message : 'تعذر قراءة بيانات الجدول.',
-        en: (err && err.message) ? err.message : 'Failed to load timetable data.'
-      };
-      if (statusEl) {
-        statusEl.className = lastStatusState.cls;
-        statusEl.textContent = tr(lastStatusState.ar, lastStatusState.en);
-      }
+        ar: isNotFound
+          ? 'الرابط غير صالح أو انتهت صلاحيته (أو ما زال قيد المزامنة — جرّب إعادة المحاولة بعد لحظة).'
+          : 'تعذر الاتصال بالخادم لتحميل الجدول. تأكد من اتصالك بالإنترنت واضغط «إعادة المحاولة».',
+        en: isNotFound
+          ? 'Link is invalid or expired (or still syncing — try retrying in a moment).'
+          : 'Could not connect to load the timetable. Check your internet connection and tap Retry.',
+        retry: true
+      });
       if ($('spSearchForm')) $('spSearchForm').classList.add('hidden');
     }
   }
@@ -268,6 +437,25 @@
       $('spSearchForm').onsubmit = function (e) {
         e.preventDefault();
         renderStudentSchedule($('spCodeInput') ? $('spCodeInput').value : '');
+      };
+    }
+    if ($('spDhikrText')) {
+      $('spDhikrText').onclick = function () {
+        dhikrIdx = (dhikrIdx + 1) % ADHKAR_LIST.length;
+        syncDhikrUI();
+      };
+    }
+    if ($('spDhikrNextBtn')) {
+      $('spDhikrNextBtn').onclick = function () {
+        dhikrIdx = (dhikrIdx + 1) % ADHKAR_LIST.length;
+        syncDhikrUI();
+      };
+    }
+    if ($('spDhikrCountBtn')) {
+      $('spDhikrCountBtn').onclick = function () {
+        dhikrPrefs.count++;
+        saveDhikrPrefs();
+        syncDhikrUI();
       };
     }
 

@@ -1,4 +1,4 @@
-// Smart Scheduler 3.5.12 — Automated Correctness, Parity & Boundary Test Suite (Node.js)
+// Smart Scheduler 3.5.13 — Automated Correctness, Parity & Boundary Test Suite (Node.js)
 // Usage: node tests/parity_tests.js
 'use strict';
 

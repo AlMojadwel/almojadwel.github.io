@@ -1,4 +1,4 @@
-// Smart Scheduler 3.5.12 — High-Performance Web Worker & Node.js Optimization Engine
+// Smart Scheduler 3.5.13 — High-Performance Web Worker & Node.js Optimization Engine
 // Exact Evaluation Parity + Strict Monotonic Deadline + Dynamic dayScratch + Hybrid studentCost
 // + Differential greedyDaySwaps + Tabu with Aspiration + ALNS (Regret-2 & MRV) + Path Relinking + Cooperative Elite Sharing
 

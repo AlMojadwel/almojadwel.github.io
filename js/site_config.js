@@ -4,7 +4,7 @@
 (function (global) {
   'use strict';
   global.SITE_CONFIG = {
-    version: '3.5.12',
+    version: '3.5.13',
     launchDateAr: 'نوفمبر 2026',
     launchDateEn: 'November 2026',
     developerNameAr: 'المهندس عبدالهادي إبراهيم محروس',

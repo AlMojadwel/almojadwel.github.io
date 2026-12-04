@@ -101,6 +101,7 @@
     var cfg = global.SITE_CONFIG || {};
     var workerUrl = String(cfg.studentPortalWorkerUrl || '').trim();
     if (!workerUrl) return null;
+    if (!/^https?:\/\//i.test(workerUrl)) workerUrl = 'https://' + workerUrl;
     try {
       var resp = await fetch(workerUrl.replace(/\/+$/, '') + '/publish', {
         method: 'POST',
