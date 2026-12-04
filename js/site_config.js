@@ -11,7 +11,7 @@
     developerNameEn: 'Eng. Abdelhady Ibrahim Mahrous',
     developerGitHub: 'https://github.com/engabdelhadymahrous',
     developerLinkedIn: '', // ضع رابط LinkedIn هنا لاحقًا (مثال: 'https://linkedin.com/in/your-profile')
-    studentPortalWorkerUrl: 'almojadwel-portal.eng-abdelhady-mahrous.workers.dev', // اختياري: رابط Cloudflare Worker للروابط القصيرة (إن تُرك فارغًا يعمل الرابط المضغوط المباشر تلقائيًا)
+    studentPortalWorkerUrl: 'https://almojadwel-portal.eng-abdelhady-mahrous.workers.dev', // اختياري: رابط Cloudflare Worker للروابط القصيرة (إن تُرك فارغًا يعمل الرابط المضغوط المباشر تلقائيًا)
     originalAuthorAr: 'المهندس عبدالله إبراهيم محروس',
     originalAuthorEn: 'Eng. Abdullah Ibrahim Mahrous',
     originalProjectNameAr: 'مجدول الامتحانات الذكي',
