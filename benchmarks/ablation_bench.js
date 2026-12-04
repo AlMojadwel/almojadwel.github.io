@@ -1,5 +1,5 @@
-// Smart Scheduler 3.2.4 — Ablation Benchmark Runner (Node.js)
-// Compares: 2.2.2 Baseline (MRV Greedy, no Elite) vs Regret-2 only vs Elite Pool only vs Both (2.2.4)
+// Smart Scheduler 3.5.12 — Ablation Benchmark Runner (Node.js)
+// Compares current-engine feature ablations: MRV-only (no Elite) vs Regret-2 only vs Elite Pool only vs Full
 // Usage: node benchmarks/ablation_bench.js [--seconds 15] [--seeds 101,202,303,404,505] [--case M1_medium_realistic]
 'use strict';
 
@@ -28,13 +28,13 @@ function main() {
   const args = parseArgs(process.argv);
   const bench = getBenchmarkSuite().find(c => c.name === args.onlyCase) || getBenchmarkSuite()[1];
   const configs = [
-    { name: '2.2.2_baseline (MRV only, no Elite)', repairMode: 'mrvGreedy', enableElitePool: false },
-    { name: '2.2.4_regret2_only (no Elite)', repairMode: 'regret2', enableElitePool: false },
-    { name: '2.2.4_elite_only (MRV + Elite)', repairMode: 'mrvGreedy', enableElitePool: true },
-    { name: '2.2.4_both (Regret2+MRV + Elite)', repairMode: 'both', enableElitePool: true }
+    { name: 'ablation_mrv_only (no Elite)', repairMode: 'mrvGreedy', enableElitePool: false },
+    { name: 'ablation_regret2_only (no Elite)', repairMode: 'regret2', enableElitePool: false },
+    { name: 'ablation_elite_only (MRV + Elite)', repairMode: 'mrvGreedy', enableElitePool: true },
+    { name: 'full_engine (Regret2+MRV + Elite)', repairMode: 'both', enableElitePool: true }
   ];
 
-  console.log('=== Smart Scheduler 3.2.4 Ablation Benchmark ===');
+  console.log('=== Smart Scheduler 3.5.12 Ablation Benchmark ===');
   console.log('Case:', bench.name, '| Time/seed:', args.seconds + 's | Seeds:', args.seeds.join(', '));
 
   for (const cfg of configs) {

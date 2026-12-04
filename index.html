@@ -2,13 +2,13 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>المُجدول | Smart Scheduler · 3.2.4</title><link rel="stylesheet" href="./style.css?v=3.2.4">
+<title>المُجدول | Smart Scheduler · 3.5.12</title><link rel="stylesheet" href="./style.css?v=3.5.12">
 </head>
 <body>
 <header>
   <div>
     <small id="hdrKicker">EXAM TIMETABLING PLATFORM</small>
-    <h1><span id="hdrTitle">المُجدول</span> <span class="ver-pill">3.2.4</span></h1>
+    <h1><span id="hdrTitle">المُجدول</span> <span class="ver-pill">3.5.12</span></h1>
     <p><span id="hdrSubtitle">منصة ذكية لتحليل وتقييم وإنشاء جداول الامتحانات الجامعية</span> · <span class="dev-credit-top" id="hdrCredit">إعداد وتطوير: م. عبدالهادي إبراهيم محروس</span></p>
   </div>
   <div class="header-actions">
@@ -19,7 +19,8 @@
     <button type="button" id="dhikrToggleBtn" class="btn-tut" title="إعدادات التذكير بالأذكار">🕌 أذكار: مفعّل</button>
     <button type="button" id="dhikrSoundBtn" class="btn-tut" title="تفعيل أو كتم صوت التنبيه">🔕 الصوت: صامت</button>
     <button type="button" id="startTutorialBtn" class="btn-tut">❓ دليل الاستخدام</button>
-    <div class="status" id="status">يعمل في المتصفح · 3.2.4</div>
+    <button type="button" id="aboutBtn" class="btn-tut" title="عن المنصة والمطوّر">ℹ️ عن المشروع</button>
+    <div class="status" id="status">يعمل في المتصفح · 3.5.12</div>
   </div>
 </header>
 <main>
@@ -33,7 +34,7 @@
 
   <section id="data" class="panel">
     <h2 data-i18n="data_h2">استيراد بيانات الطلاب من Excel</h2>
-    <p data-i18n="data_p">ارفع ملف التسجيلات (ابن الهيثم أو أي ملف Excel/CSV لأي كلية بنظام الساعات المعتمدة). يتم افتراض أن جميع المواد لها امتحان تحريري، وإذا وُجد عمود لتاريخ الامتحان فسيتم اقتراح المواد التي بلا تاريخ كغير تحريرية لمراجعتك.</p>
+    <p data-i18n="data_p">ارفع ملف التسجيلات (ابن الهيثم أو أي ملف Excel/CSV لأي كلية بنظام الساعات المعتمدة). تُعتبر جميع المواد امتحانية تحريرية افتراضيًا (عدا مشاريع التخرج والسمينار)، وإذا وُجدت مواد بلا تاريخ امتحان في الملف فسيُنبّهك النظام لمراجعتها يدويًا.</p>
     <div class="grid">
       <label><span data-i18n="lbl_reg_file">ملف التسجيلات (XLS / XLSX / CSV)</span><input id="registrationsFile" type="file" accept=".xls,.xlsx,.xlsm,.csv"><small class="field-hint" data-i18n="hint_reg_file">ارفع ملف تسجيلات الطلاب (مثل تقرير ابن الهيثم) ليتم استخراج المواد والتعارضات تلقائيًا.</small></label>
       <label><span data-i18n="lbl_sheet">ورقة العمل (عند وجود أكثر من ورقة)</span><select id="sheetName"><option value="" data-i18n="opt_first_sheet">سيتم اختيار الورقة الأولى تلقائيًا</option></select><small class="field-hint" data-i18n="hint_sheet">إذا كان ملف الإكسيل يحتوي على أكثر من ورقة عمل، اختر الورقة التي بها التسجيلات.</small></label>
@@ -146,6 +147,7 @@
     <div class="holiday-add">
       <button id="runEval" data-i18n="btn_run_eval">تقييم وإضافة للمقارنة</button>
       <button type="button" id="createManualScheduleBtn" style="background:#0f766e;color:#fff;" data-i18n="btn_create_manual">➕ إنشاء جدول يدوي من الصفر</button>
+      <button type="button" id="refreshCompareBtn" class="hidden" style="background:#0369a1;color:#fff;" data-i18n="btn_refresh_cmp">🔄 تحديث تقييم الجداول</button>
       <button type="button" id="clearCompareBtn" class="hidden" data-i18n="btn_clear_cmp">مسح قائمة المقارنة</button>
     </div>
     <div id="manualScheduleBox" class="manual-edit-box hidden" style="margin-top:10px;">
@@ -209,31 +211,6 @@
   <section id="generate" class="panel hidden">
     <h2 data-i18n="gen_h2">إنشاء جداول محسّنة (محرك الجدولة الذكي)</h2>
     <p data-i18n="gen_p">يراعي المحرك القيود الصارمة، وسعة القاعات، وصعوبة المواد وعدد الطلاب المسجلين فيها، وتوزيع الامتحانات المتتالية بعدالة بين الطلاب.</p>
-    <div class="grid">
-      <label id="timeLimitWrap"><span data-i18n="lbl_time_limit">مهلة البحث بالثواني</span><input id="timeLimit" type="number" min="5" max="3600" value="60"><small class="field-hint" data-i18n="hint_time_limit">المدة التي يبحث فيها المحرك قبل التوقف تلقائيًا (تُعطّل عند تفعيل البحث المفتوح).</small></label>
-      <label class="adv-only"><span data-i18n="lbl_max_sol">عدد الجداول البديلة المطلوبة (1 إلى 4)</span><input id="maxSolutions" type="number" min="1" max="4" value="1"><small class="field-hint" data-i18n="hint_max_sol">اختر 1 لتركيز كامل الوقت والعمال على أفضل جدول واحد، أو 2–4 لإنتاج بدائل مستقلة ومختلفة.</small></label>
-      <label id="extraSpanWrap" class="adv-only"><span data-i18n="lbl_extra_span">أيام إضافية للراحة (في وضع النهاية التلقائية)</span><input id="extraSpanDays" type="number" min="0" max="30" value="3"><small class="field-hint" data-i18n="hint_extra_span">أيام تُضاف فوق أقصر فترة ممكنة لتفريد المواد وتقليل التتاليات (لا تُستخدم في الفترة الثابتة).</small></label>
-      <label class="adv-only"><span data-i18n="lbl_consec3">التعامل مع 3 أيام امتحانات متتالية</span>
-        <select id="consec3Mode">
-          <option value="hard" selected data-i18n="opt_c3_hard">منع صارم (0 طلاب)</option>
-          <option value="soft" data-i18n="opt_c3_soft">عقوبة عالية قابلة للموازنة</option>
-          <option value="off" data-i18n="opt_c3_off">بدون قيد خاص</option>
-        </select>
-        <small class="field-hint" data-i18n="hint_consec3">«منع صارم» يضمن 0 طلاب بـ 3 أيام متتالية. «عقوبة عالية» يسمح بها فقط إن كانت تريح باقي الدفعة بشدة.</small>
-      </label>
-      <label class="adv-only"><span data-i18n="lbl_max_cap">الحد الأقصى لعدد الطلاب في اليوم / الفترة (اختياري)</span>
-        <input id="maxStudentsPerDay" type="number" min="1" max="50000" placeholder="بدون حد — مثال: 220">
-        <small class="field-hint" data-i18n="hint_max_cap">يمنع تجاوز سعة القاعات المتاحة (يُحسب لكل فترة على حدة عند تفعيل نظام الفترتين). اتركه فارغًا لعدم التقييد.</small>
-      </label>
-      <label class="adv-only"><span data-i18n="lbl_seed">بذرة العشوائية Seed (اختياري)</span>
-        <input id="solverSeed" type="number" min="1" max="2147483647" placeholder="عشوائي تلقائي">
-        <small class="field-hint" data-i18n="hint_seed">يحدد نقطة البداية العشوائية للمحرك (للرجوع لنفس الجدول بدقة 100% استخدم حفظ المقارنة أو تصدير Excel).</small>
-      </label>
-      <label class="adv-only"><span data-i18n="lbl_workers">عدد العمال المتوازيين (1 إلى 4)</span>
-        <input id="parallelWorkers" type="number" min="1" max="4" value="4">
-        <small class="field-hint" data-i18n="hint_workers">تعمل جميع العمال بالتوازي حتى عند طلب جدول واحد للوصول لأفضل نتيجة أسرع (اختر 1 لتكرارية 100% لنفس الـ Seed).</small>
-      </label>
-    </div>
 
     <div id="autosaveBanner" class="autosave-box hidden">
       <div class="flex-between">
@@ -249,60 +226,212 @@
       </div>
     </div>
 
-    <div class="sub-box" style="margin:14px 0;">
-      <h4 style="margin:0 0 8px;" data-i18n="h4_warm_start">التحسين فوق جدول موجود (اختياري)</h4>
-      <div class="flex-between">
-        <label style="flex:1;min-width:240px;"><span data-i18n="lbl_warm_file">رفع جدول (Excel / CSV) كنقطة بداية للتحسين</span>
-          <input id="warmStartFile" type="file" accept=".csv,.xlsx,.xlsm,.xls">
-          <small class="field-hint" data-i18n="hint_warm_file">ارفع أي جدول سابق أو مقترح ليبدأ المحرك التحسين فوقه مباشرة دون البدء من الصفر، أو استخدم زر «استكمال التحسين» أسفل أي جدول ناتج.</small>
+    <!-- Quick-Run Essential Card -->
+    <div class="sub-box gen-quick-card">
+      <div class="grid">
+        <div class="gen-time-cell">
+          <label id="timeLimitWrap" style="margin:0;">
+            <span><span data-i18n="lbl_time_limit">مهلة البحث بالثواني</span> <span class="metric-q" data-i18n-tip="tip_time_limit" data-tip="المدة التي يبحث فيها المحرك قبل التوقف تلقائيًا (تُعطّل عند تفعيل البحث المفتوح).">?</span></span>
+            <input id="timeLimit" type="number" min="5" max="3600" value="60">
+          </label>
+          <label class="inline-check" style="margin-top:6px;">
+            <input type="checkbox" id="unlimitedTime"> <b data-i18n="lbl_unlimited_short">بحث مفتوح (حتى أضغط إيقاف)</b>
+          </label>
+        </div>
+        <label id="extraSpanWrap" class="adv-only">
+          <span><span data-i18n="lbl_extra_span">أيام إضافية للراحة (النهاية التلقائية)</span> <span class="metric-q" data-i18n-tip="tip_extra_span" data-tip="أيام تُضاف فوق أقصر فترة ممكنة لتفريد المواد وتقليل التتاليات (لا تُستخدم في الفترة الثابتة).">?</span></span>
+          <input id="extraSpanDays" type="number" min="0" max="30" value="3">
         </label>
-        <div id="warmStartStatus" class="warm-status hidden">
-          <span id="warmStartBadge" class="badge badge-green"></span>
-          <button type="button" id="clearWarmStartBtn" style="padding:6px 10px;background:#fdecec;color:#b42318;">× إلغاء</button>
+        <label class="adv-only">
+          <span><span data-i18n="lbl_max_cap">أقصى عدد طلاب في اليوم / الفترة</span> <span class="metric-q" data-i18n-tip="tip_max_cap" data-tip="يمنع تجاوز سعة القاعات المتاحة (يُحسب لكل فترة على حدة عند تفعيل نظام الفترتين). اتركه فارغًا لعدم التقييد.">?</span></span>
+          <input id="maxStudentsPerDay" type="number" min="1" max="50000" placeholder="بدون حد — مثال: 220">
+        </label>
+      </div>
+
+      <div id="plateauStopWrap" class="plateau-wrap hidden" style="margin-top:10px;">
+        <label class="inline-check" style="display:inline-flex!important;">
+          <input type="checkbox" id="autoStopPlateau"> <b data-i18n="lbl_auto_stop">إيقاف تلقائي عند التشبّع إذا لم يتحسن لمدة</b>
+        </label>
+        <input id="plateauSeconds" type="number" min="5" max="1800" value="35" style="width:86px;min-height:34px;padding:4px 8px;">
+        <span data-i18n="lbl_plateau_sec">ثانية</span>
+      </div>
+
+      <input id="warmStartFile" type="file" accept=".csv,.xlsx,.xlsm,.xls" class="hidden">
+      <div id="warmStartStatus" class="warm-status hidden" style="margin-top:10px;">
+        <span id="warmStartBadge" class="badge badge-green"></span>
+        <button type="button" id="clearWarmStartBtn" style="padding:6px 10px;background:#fdecec;color:#b42318;">× إلغاء</button>
+      </div>
+
+      <div class="btn-row" style="margin-top:12px;">
+        <button id="runGenerate" data-i18n="btn_run_gen">▶ بدء البحث عن الجدول</button>
+        <button type="button" id="stopGenerate" class="btn-stop hidden" data-i18n="btn_stop_gen">⏹ إيقاف واستلام أفضل حل</button>
+        <button type="button" id="quickWarmStartBtn" class="btn-subtle" data-i18n="btn_quick_warm">📂 تحسين فوق جدول سابق</button>
+      </div>
+    </div>
+
+    <!-- Accordion 1: Policies & Constraints -->
+    <details class="gen-acc adv-only" id="accPolicies">
+      <summary class="gen-acc-sum">
+        <span data-i18n="acc_policies_title">⚖️ سياسات الجدول والقيود</span>
+        <span id="accPoliciesBadge" class="acc-live-badge"></span>
+      </summary>
+      <div class="gen-acc-body">
+        <div class="grid" style="margin-bottom:10px;">
+          <label>
+            <span><span data-i18n="lbl_consec3">التعامل مع 3 أيام امتحانات متتالية</span> <span class="metric-q" data-i18n-tip="tip_consec3" data-tip="«منع صارم» يضمن 0 طلاب بـ 3 أيام متتالية. «عقوبة عالية» يسمح بها فقط إن كانت تريح باقي الدفعة بشدة.">?</span></span>
+            <select id="consec3Mode">
+              <option value="hard" selected data-i18n="opt_c3_hard">منع صارم (0 طلاب)</option>
+              <option value="soft" data-i18n="opt_c3_soft">عقوبة عالية قابلة للموازنة</option>
+              <option value="off" data-i18n="opt_c3_off">بدون قيد خاص</option>
+            </select>
+          </label>
+          <div>
+            <label class="inline-check" style="display:flex!important;margin-bottom:6px;">
+              <input type="checkbox" id="fairnessMulti" checked> <b data-i18n="lbl_fairness">توزيع العبء بعدالة (تقليل تكرار التتالي)</b>
+            </label>
+            <div id="fairnessModeWrap" class="plateau-wrap" style="margin-top:4px;">
+              <label style="width:100%;margin:0;">
+                <span data-i18n="lbl_fairness_mode">شدة عقوبة تكرار التتاليات للطالب الواحد</span>
+                <select id="fairnessMode" style="margin-top:4px;">
+                  <option value="standard" selected data-i18n="opt_fair_standard">عادية — افتراضي (+40 نقطة لكل تتالٍ إضافي)</option>
+                  <option value="progressive" data-i18n="opt_fair_progressive">تصاعدية (+100 للثاني، +300 للثالث فأكثر)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div style="margin-top:8px;">
+          <label class="inline-check" style="display:flex!important;">
+            <input type="checkbox" id="twoPeriodMode"> <b data-i18n="lbl_two_period">نظام فترتين في اليوم (فترة أولى / فترة ثانية)</b>
+            <span class="metric-q" data-i18n-tip="tip_two_period" data-tip="يسمح بـ «سهل + سهل» في فترتين مختلفتين عند الضرورة فقط وبعقوبة عالية. يُعامل يوم الفترتين كمادة صعبة (3 أيام مذاكرة لـ سهل+سهل، و4 لـ سهل+متوسط).">?</span>
+          </label>
+          <div id="twoPeriodSubWrap" class="plateau-wrap hidden" style="margin-top:6px;flex-direction:column;align-items:flex-start;gap:8px;">
+            <label class="inline-check" style="display:inline-flex!important;">
+              <input type="checkbox" id="allowEasyMediumSameDay"> <span data-i18n="lbl_allow_easy_med">السماح أيضًا بـ «سهل + متوسط» في نفس اليوم بفترتين مختلفتين (بعقوبة أعلى)</span>
+            </label>
+            <label style="width:100%;max-width:560px;margin:0;">
+              <span data-i18n="lbl_tp_penalty">سياسة عقوبة الامتحانين في نفس اليوم</span>
+              <select id="twoPeriodPenaltyMode" style="margin-top:4px;">
+                <option value="emergency" selected data-i18n="opt_tp_emergency">مخرج طوارئ فقط (500 / 750 نقطة)</option>
+                <option value="balanced" data-i18n="opt_tp_balanced">موازنة عادلة (250 / 400 نقطة)</option>
+                <option value="flexible" data-i18n="opt_tp_flexible">مرن (100 / 150 نقطة)</option>
+              </select>
+            </label>
+          </div>
         </div>
       </div>
-    </div>
+    </details>
 
-    <label class="inline-check" style="margin-bottom:10px;display:flex!important;">
-      <input type="checkbox" id="unlimitedTime"> <b data-i18n="lbl_unlimited">بحث مفتوح بدون حد أقصى للوقت (يبحث براحته حتى أضغط إيقاف أو يثبت الحل الأمثل)</b>
-    </label>
-    <div id="plateauStopWrap" class="plateau-wrap hidden">
-      <label class="inline-check" style="display:inline-flex!important;">
-        <input type="checkbox" id="autoStopPlateau"> <b data-i18n="lbl_auto_stop">إيقاف تلقائي عند التشبّع إذا لم يتحسن لمدة</b>
-      </label>
-      <input id="plateauSeconds" type="number" min="5" max="1800" value="35" style="width:86px;min-height:34px;padding:4px 8px;">
-      <span data-i18n="lbl_plateau_sec">ثانية</span>
-    </div>
-    <div class="adv-only" style="margin-bottom:10px;">
-      <label class="inline-check" style="display:flex!important;">
-        <input type="checkbox" id="fairnessMulti" checked> <b data-i18n="lbl_fairness">توزيع العبء بعدالة (تقليل تكرار الامتحانات المتتالية على نفس الطالب)</b>
-      </label>
-    </div>
-    <div class="adv-only" style="margin-bottom:10px;">
-      <label class="inline-check" style="display:flex!important;">
-        <input type="checkbox" id="twoPeriodMode"> <b data-i18n="lbl_two_period">نظام فترتين في اليوم (فترة أولى / فترة ثانية) — يسمح بـ «سهل + سهل» في فترتين مختلفتين عند الضرورة فقط وبعقوبة عالية</b>
-      </label>
-      <div id="twoPeriodSubWrap" class="plateau-wrap hidden" style="margin-top:6px;flex-direction:column;align-items:flex-start;gap:8px;">
-        <label class="inline-check" style="display:inline-flex!important;">
-          <input type="checkbox" id="allowEasyMediumSameDay"> <span data-i18n="lbl_allow_easy_med">السماح أيضًا بـ «سهل + متوسط» في نفس اليوم بفترتين مختلفتين (بعقوبة أعلى — مطفي افتراضيًا)</span>
-        </label>
-        <label style="width:100%;max-width:560px;margin:0;">
-          <span data-i18n="lbl_tp_penalty">سياسة عقوبة الامتحانين في نفس اليوم</span>
-          <select id="twoPeriodPenaltyMode" style="margin-top:4px;">
-            <option value="emergency" selected data-i18n="opt_tp_emergency">مخرج طوارئ فقط (500 / 750 نقطة) — يمنع الفترتين للطالب إلا عند الضغط الشديد</option>
-            <option value="balanced" data-i18n="opt_tp_balanced">موازنة عادلة (250 / 400 نقطة) — يسمح بها إذا وفّرت راحة كبيرة لباقي الدفعة</option>
-            <option value="flexible" data-i18n="opt_tp_flexible">مرن (100 / 150 نقطة) — يسمح بـ سهل+سهل بحرية أكبر لتقليل التتاليات الكلية</option>
-          </select>
-          <small class="field-hint" data-i18n="hint_tp_penalty">«مخرج طوارئ» يمنع الفترتين للطالب إلا عند الضرورة القصوى. «موازنة عادلة» يسمح بها لإنقاذ 7–10 طلاب. «مرن» يوازنها كضغط متوسط. في كل الحالات يُعامل يوم الفترتين كمادة صعبة (3 أيام مذاكرة لـ سهل+سهل، و4 أيام لـ سهل+متوسط).</small>
-        </label>
+    <!-- Accordion 2: Student Priorities -->
+    <details class="gen-acc adv-only" id="studentPriorityBox">
+      <summary class="gen-acc-sum">
+        <span data-i18n="lbl_priority_summary">🎯 أولوية الخريجين وطلاب الظروف الخاصة</span>
+        <span id="accPriorityBadge" class="acc-live-badge"></span>
+      </summary>
+      <div class="gen-acc-body">
+        <div class="flex-between" style="gap:10px;margin-bottom:10px;flex-wrap:wrap;">
+          <small class="field-hint" style="margin:0;" data-i18n="hint_priority_privacy">إعدادات داخلية لتوجيه المحرك فقط (لا تظهر في الجداول المطبوعة أو بوابة الطلاب حفاظًا على الخصوصية).</small>
+          <button type="button" id="togglePriorityMaskBtn" class="btn-subtle" style="padding:5px 10px;min-height:32px;font-size:12.5px;" data-i18n="btn_mask_prio_names">🙈 إخفاء الأسماء هنا</button>
+        </div>
+        <div class="grid two" style="gap:14px;">
+          <div class="priority-col" id="seniorPriorityCol">
+            <label class="inline-check" style="margin-bottom:8px;font-weight:700;">
+              <input type="checkbox" id="enableSeniorPriority" checked> <span data-i18n="lbl_enable_senior">تفعيل مراعاة الخريجين / المستويات</span>
+            </label>
+            <div style="margin-bottom:8px;">
+              <span style="display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;" data-i18n="lbl_senior_level">مراعاة مستوى أو أكثر من الشيت (بوزن مستقل لكل مستوى)</span>
+              <div id="seniorLevelsWrap" class="lvl-prio-list"></div>
+            </div>
+            <label style="margin-top:8px;">
+              <span data-i18n="lbl_senior_search">أو ابحث وأضف طلاب الخريجين (بالكود أو بالاسم)</span>
+              <input type="text" id="seniorSearchInput" placeholder="اكتب جزءًا من كود الطالب أو اسمه..." autocomplete="off" style="margin-top:4px;">
+            </label>
+            <div id="seniorSearchResults" class="prio-search-results hidden"></div>
+            <div id="seniorChipsWrap" class="prio-chips"></div>
+            <details class="prio-bulk-details">
+              <summary data-i18n="lbl_bulk_paste">📋 لصق قائمة أكواد دفعة واحدة (اختياري)</summary>
+              <textarea id="seniorIdsInput" rows="2" placeholder="2023001, 2023002" style="width:100%;margin-top:4px;"></textarea>
+            </details>
+            <label style="margin-top:8px;">
+              <span data-i18n="lbl_senior_weight">وزن أولوية الخريجين</span>
+              <select id="seniorWeightSelect" style="margin-top:4px;">
+                <option value="2" selected data-i18n="opt_w_2x">خفيف (2×) — متوازن للدفعة</option>
+                <option value="3" data-i18n="opt_w_3x">متوسط (3×) — أولوية أوضح</option>
+              </select>
+            </label>
+          </div>
+          <div class="priority-col" id="specialPriorityCol">
+            <label class="inline-check" style="margin-bottom:8px;font-weight:700;">
+              <input type="checkbox" id="enableSpecialPriority" checked> <span data-i18n="lbl_enable_special">تفعيل مراعاة طلاب الظروف الخاصة</span>
+            </label>
+            <label>
+              <span data-i18n="lbl_special_search">ابحث وأضف طلابًا بظروف خاصة (بالكود أو بالاسم)</span>
+              <input type="text" id="specialSearchInput" placeholder="اكتب جزءًا من كود الطالب أو اسمه..." autocomplete="off" style="margin-top:4px;">
+            </label>
+            <div id="specialSearchResults" class="prio-search-results hidden"></div>
+            <div id="specialChipsWrap" class="prio-chips"></div>
+            <details class="prio-bulk-details">
+              <summary data-i18n="lbl_bulk_paste">📋 لصق قائمة أكواد دفعة واحدة (اختياري)</summary>
+              <textarea id="specialIdsInput" rows="2" placeholder="2024015" style="width:100%;margin-top:4px;"></textarea>
+            </details>
+            <label style="margin-top:8px;">
+              <span><span data-i18n="lbl_special_weight">المستوى الافتراضي للظروف الخاصة</span> <span class="metric-q" data-i18n-tip="tip_special_weight" data-tip="يُطبّق افتراضيًا على كل طلاب الظروف الخاصة، ويمكنك تخصيص وزن مختلف لكل طالب لوحده من بطاقته أعلاه.">?</span></span>
+              <select id="specialWeightSelect" style="margin-top:4px;">
+                <option value="3" data-i18n="opt_sw_3x">متوسطة (3×) — تحسين لطيف</option>
+                <option value="10" selected data-i18n="opt_sw_10x">عالية (10×) — إخراج من دائرة الضغط</option>
+                <option value="25" data-i18n="opt_sw_25x">قصوى (25×) — أريح جدول ممكن رياضيًا</option>
+                <option value="100" data-i18n="opt_sw_100x">مطلقة — تصفير الضرر (100×) — أولوية كاملة للـ 1–3 حالات قصوى</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div id="priorityActiveSummary" class="muted" style="margin-top:10px;font-size:12.5px;"></div>
       </div>
-    </div>
+    </details>
 
-    <div class="btn-row">
-      <button id="runGenerate" data-i18n="btn_run_gen">▶ بدء البحث عن الجدول</button>
-      <button type="button" id="stopGenerate" class="btn-stop hidden" data-i18n="btn_stop_gen">⏹ إيقاف واستلام أفضل حل</button>
+    <!-- Accordion 3: Engine Options -->
+    <details class="gen-acc adv-only" id="accEngine">
+      <summary class="gen-acc-sum">
+        <span data-i18n="acc_engine_title">⚙️ خيارات المحرك</span>
+        <span id="accEngineBadge" class="acc-live-badge"></span>
+      </summary>
+      <div class="gen-acc-body">
+        <div class="grid">
+          <label>
+            <span><span data-i18n="lbl_max_sol">عدد البدائل المطلوبة (1 إلى 4)</span> <span class="metric-q" data-i18n-tip="tip_max_sol" data-tip="اختر 1 لتركيز كامل الوقت والعمال على أفضل جدول واحد، أو 2–4 لإنتاج بدائل مستقلة ومختلفة.">?</span></span>
+            <input id="maxSolutions" type="number" min="1" max="4" value="1">
+          </label>
+          <label>
+            <span><span data-i18n="lbl_workers">سرعة البحث واستهلاك الجهاز</span> <span class="metric-q" data-i18n-tip="tip_workers" data-tip="الوضع التلقائي يضبط عدد العمال حسب أنوية جهازك لحماية الأجهزة القديمة.">?</span></span>
+            <select id="parallelWorkers">
+              <option value="" selected data-i18n="opt_pw_auto">تلقائي حسب الجهاز (موصى به)</option>
+              <option value="1" data-i18n="opt_pw_1">هادئ (1) — للأجهزة القديمة وأعلى ثبات للـ Seed</option>
+              <option value="2" data-i18n="opt_pw_2">متوازن (2) — أداء جيد مع استهلاك معتدل</option>
+              <option value="3" data-i18n="opt_pw_3">عالي (3) — سرعة عالية مع ترك نواة للنظام</option>
+              <option value="4" data-i18n="opt_pw_4">أقصى سرعة (4) — يستغل المعالج بالكامل</option>
+            </select>
+          </label>
+          <label>
+            <span><span data-i18n="lbl_seed">بذرة العشوائية Seed (اختياري)</span> <span class="metric-q" data-i18n-tip="tip_seed" data-tip="يحدد نقطة البداية العشوائية للمحرك (للرجوع لنفس الجدول بدقة 100% استخدم حفظ المقارنة أو تصدير Excel).">?</span></span>
+            <input id="solverSeed" type="number" min="1" max="2147483647" placeholder="عشوائي تلقائي">
+          </label>
+        </div>
+      </div>
+    </details>
+
+    <div id="liveProgress" class="live-box hidden">
+      <div class="live-head-row">
+        <div id="livePhaseHeader"></div>
+        <button type="button" id="liveStopGenerateBtn" class="btn-stop live-stop-btn" data-i18n="btn_stop_gen">⏹ إيقاف واستلام أفضل حل</button>
+      </div>
+      <div id="liveProgressBody"></div>
+      <div id="liveSnapRow" class="live-snap-row hidden">
+        <button type="button" id="takeLiveSnapshotBtn" style="background:#0f766e;color:#fff;" data-i18n="btn_live_snap">📸 إرسال أفضل جدول حالي للمقارنة (دون إيقاف البحث)</button>
+        <span id="liveSnapStatus" class="muted" style="font-size:12.5px;"></span>
+      </div>
+      <div id="liveProgressFooter"></div>
     </div>
-    <div id="liveProgress" class="live-box hidden"></div>
+    <div id="genBgSearchNote" class="impact-banner hidden" style="margin-top:10px;"></div>
     <div id="generateResult"></div>
   </section>
 </main>
@@ -344,6 +473,39 @@
   </div>
 </div>
 
+<!-- About Project Modal -->
+<div id="aboutModal" class="modal-backdrop hidden">
+  <div class="modal-card" style="max-width:680px;">
+    <div class="flex-between" style="margin-bottom:12px;">
+      <h3 id="aboutModalTitle" style="margin:0;">ℹ️ عن منصة المُجدول</h3>
+      <button type="button" id="closeAboutModal">إغلاق ×</button>
+    </div>
+    <div id="aboutModalBody"></div>
+  </div>
+</div>
+
+<!-- Student Portal Share Modal -->
+<div id="portalShareModal" class="modal-backdrop hidden">
+  <div class="modal-card" style="max-width:640px;">
+    <div class="flex-between" style="margin-bottom:12px;">
+      <h3 id="portalShareTitle" style="margin:0;">🎓 رابط بوابة الطلاب</h3>
+      <button type="button" id="closePortalShareModal">إغلاق ×</button>
+    </div>
+    <div id="portalShareBody"></div>
+  </div>
+</div>
+
+<!-- Shared Students & Edit Impact Info Modal -->
+<div id="infoListModal" class="modal-backdrop hidden">
+  <div class="modal-card" style="max-width:640px;">
+    <div class="flex-between" style="margin-bottom:12px;">
+      <h3 id="infoListModalTitle" style="margin:0;">التفاصيل</h3>
+      <button type="button" id="closeInfoListModal">إغلاق ×</button>
+    </div>
+    <div id="infoListModalBody"></div>
+  </div>
+</div>
+
 <!-- Interactive Guided Tutorial Overlay -->
 <div id="tutorialOverlay" class="tut-backdrop hidden">
   <div class="tut-card">
@@ -363,7 +525,7 @@
 
 <footer>
   <div class="footer-dhikr" id="footerDhikr" title="اضغط لتغيير الذكر">✨ اللهم صلِّ وسلم وبارك على نبينا محمد ﷺ</div>
-  <div class="footer-credit" id="footerCredit">إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 3.2.4)</div>
+  <div class="footer-credit" id="footerCredit">إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 3.5.12)</div>
 </footer>
 
 <!-- Gentle Floating Dhikr Toast -->
@@ -378,10 +540,13 @@
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="./js/core.js?v=3.2.4"></script>
-<script src="./js/importers.js?v=3.2.4"></script>
-<script src="./js/solver_worker_code.js?v=3.2.4"></script>
-<script src="./js/solver_client.js?v=3.2.4"></script>
-<script src="./js/app.js?v=3.2.4"></script>
+<script src="./js/core.js?v=3.5.12"></script>
+<script src="./js/importers.js?v=3.5.12"></script>
+<script src="./js/solver_worker_code.js?v=3.5.12"></script>
+<script src="./js/solver_client.js?v=3.5.12"></script>
+<script src="./js/site_config.js?v=3.5.12"></script>
+<script src="./js/about.js?v=3.5.12"></script>
+<script src="./js/portal_share.js?v=3.5.12"></script>
+<script src="./js/app.js?v=3.5.12"></script>
 </body>
 </html>

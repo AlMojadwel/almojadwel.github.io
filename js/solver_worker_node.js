@@ -1,4 +1,4 @@
-// Smart Scheduler 2.3.0 — High-Performance Web Worker & Node.js Optimization Engine
+// Smart Scheduler 3.5.12 — High-Performance Web Worker & Node.js Optimization Engine
 // Exact Evaluation Parity + Strict Monotonic Deadline + Dynamic dayScratch + Hybrid studentCost
 // + Differential greedyDaySwaps + Tabu with Aspiration + ALNS (Regret-2 & MRV) + Path Relinking + Cooperative Elite Sharing
 
@@ -55,6 +55,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   const groupStudentCount = Int32Array.from(cfg.groupStudentCount || []);
   const maxCap = cfg.maxStudentsPerDay || 0;
   const fairness = cfg.fairnessMultiConsec !== false;
+  const fairnessMode = (cfg.fairnessMode === 'progressive') ? 'progressive' : 'standard';
   const c3Mode = cfg.consecutive3Mode || 'hard';
   const unlimited = cfg.timeLimitSeconds === null || cfg.timeLimitSeconds === undefined || cfg.timeLimitSeconds <= 0;
   const timeLimitMs = unlimited ? Infinity : Math.max(500, cfg.timeLimitSeconds * 1000);
@@ -170,6 +171,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
   const studentEnr = new Array(numStudents);
   const studentCourseCnt = new Int32Array(numStudents);
   const studentMult = new Int32Array(numStudents);
+  const studentRawCnt = new Int32Array(numStudents);
   let maxEnrLen = 1;
   const groupToStudents = Array.from({ length: numGroups }, () => []);
   for (let s = 0; s < numStudents; s++) {
@@ -177,6 +179,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     studentEnr[s] = enr;
     studentCourseCnt[s] = rawPatterns[s].courseCount || enr.length;
     studentMult[s] = rawPatterns[s].mult || 1;
+    studentRawCnt[s] = rawPatterns[s].rawCount || rawPatterns[s].mult || 1;
     if (enr.length > maxEnrLen) maxEnrLen = enr.length;
     for (let k = 0; k < enr.length; k++) groupToStudents[enr[k]].push(s);
   }
@@ -196,6 +199,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     const len = enr.length;
     if (len < 3) return [0, 0];
     const mult = studentMult[sIdx];
+    const rawCnt = studentRawCnt[sIdx];
     const cCount = studentCourseCnt[sIdx];
     let run = 1;
     let consecP = 0;
@@ -245,7 +249,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
           consecP++;
           run++;
           if (run >= 3) {
-            if (activeC3Mode === 'hard') h3 += mult;
+            if (activeC3Mode === 'hard') h3 += rawCnt;
             else if (activeC3Mode === 'soft') sc += 250 * mult;
           }
         } else {
@@ -294,7 +298,7 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
           consecP++;
           run++;
           if (run >= 3) {
-            if (activeC3Mode === 'hard') h3 += mult;
+            if (activeC3Mode === 'hard') h3 += rawCnt;
             else if (activeC3Mode === 'soft') sc += 250 * mult;
           }
         } else {
@@ -305,7 +309,8 @@ function runOptimization(cfg, emit, isStopRequested, syncMode) {
     }
 
     if (fairness && cCount >= 4 && consecP >= 2) {
-      sc += (consecP - 1) * 40 * mult;
+      const fUnit = (fairnessMode === 'progressive') ? (100 + (consecP - 2) * 300) : ((consecP - 1) * 40);
+      sc += fUnit * mult;
     }
     return [sc, h3];
   }
@@ -1925,6 +1930,7 @@ function evaluatePayloadAssign(cfg, assignArr) {
   const hardTarget = (cfg.hardTarget !== undefined && cfg.hardTarget !== null) ? Number(cfg.hardTarget) : 3;
   const groupIsEasy = cfg.groupIsEasy || null;
   const fairness = cfg.fairnessMultiConsec !== false;
+  const fairnessMode = (cfg.fairnessMode === 'progressive') ? 'progressive' : 'standard';
   const c3Mode = cfg.consecutive3Mode || 'hard';
   const gapMat = cfg.gapMat || [];
   const penEdges = cfg.penEdges || [];
@@ -1969,6 +1975,7 @@ function evaluatePayloadAssign(cfg, assignArr) {
   for (let s = 0; s < rawPatterns.length; s++) {
     const enr = rawPatterns[s].enr;
     const mult = rawPatterns[s].mult || 1;
+    const rawCnt = rawPatterns[s].rawCount || mult;
     const cCount = rawPatterns[s].courseCount || enr.length;
     const items = [];
     for (let i = 0; i < enr.length; i++) {
@@ -1999,7 +2006,7 @@ function evaluatePayloadAssign(cfg, assignArr) {
         consecP++;
         run++;
         if (run >= 3) {
-          if (c3Mode === 'hard') hardC3 += mult;
+          if (c3Mode === 'hard') hardC3 += rawCnt;
           else if (c3Mode === 'soft') score += 250 * mult;
         }
       } else {
@@ -2015,7 +2022,8 @@ function evaluatePayloadAssign(cfg, assignArr) {
       score += pairGapPenEpa(gapMat[prevBeforeCur * numDays + prev], combT) * mult;
     }
     if (fairness && cCount >= 4 && consecP >= 2) {
-      score += (consecP - 1) * 40 * mult;
+      const fUnit = (fairnessMode === 'progressive') ? (100 + (consecP - 2) * 300) : ((consecP - 1) * 40);
+      score += fUnit * mult;
     }
   }
   return { objective: score, hardC3Violations: hardC3, hardConflicts: hardConflicts };

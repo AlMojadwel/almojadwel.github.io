@@ -7,6 +7,7 @@
   var globalWatchdogTimer = null;
   var globalForceTimer = null;
   var AUTOSAVE_STORAGE_KEY = 'smart_scheduler_autosave_v2';
+  var liveSnapshotState = null;
 
   function isEnUI() {
     return typeof document !== 'undefined' && document.documentElement && document.documentElement.lang === 'en';
@@ -23,6 +24,7 @@
     userStopRequested = false;
     if (globalWatchdogTimer) { clearTimeout(globalWatchdogTimer); globalWatchdogTimer = null; }
     if (globalForceTimer) { clearTimeout(globalForceTimer); globalForceTimer = null; }
+    liveSnapshotState = null;
     if (activeWorkerUrl) {
       try { URL.revokeObjectURL(activeWorkerUrl); } catch (_) {}
       activeWorkerUrl = null;
@@ -138,6 +140,11 @@
       ? null : Math.max(1, Number(params.time_limit_seconds));
     var c3Mode = params.consecutive_3_mode || 'hard';
     var fairness = params.fairness_multi_consec !== false;
+    var fairnessMode = (params.fairness_mode === 'progressive') ? 'progressive' : 'standard';
+    var studentWeights = (params.student_weights && typeof params.student_weights === 'object') ? params.student_weights : null;
+    function getSW(sid) {
+      return (typeof Core.resolveStudentWeight === 'function') ? Core.resolveStudentWeight(sid, studentWeights) : 1;
+    }
     var extraSpanDays = Math.max(0, Math.min(30, Number(params.extra_span_days) || 0));
     var maxCap = (params.max_students_per_day && Number(params.max_students_per_day) > 0) ? Math.floor(Number(params.max_students_per_day)) : null;
     var initialSchedule = params.initial_schedule || null;
@@ -328,6 +335,7 @@
     var penMap = {}; // "e0,e1" -> [e0, e1, f0..f6, r0..r6]
     Object.keys(studentWrittenList).forEach(function (s) {
       var enr = studentWrittenList[s];
+      var sW = getSW(s);
       for (var i = 0; i < enr.length; i++) {
         var c1 = enr[i], g1 = courseToGroup[c1], t1 = courseTargetMap[c1];
         if (g1 === undefined) continue;
@@ -345,12 +353,12 @@
             penMap[k] = rec;
           }
           for (var gGap = 0; gGap <= 6; gGap++) {
-            rec[2 + gGap] += Core.pairGapPenalty(gGap, tFwd);
-            rec[9 + gGap] += Core.pairGapPenalty(gGap, tRev);
+            rec[2 + gGap] += Core.pairGapPenalty(gGap, tFwd) * sW;
+            rec[9 + gGap] += Core.pairGapPenalty(gGap, tRev) * sW;
           }
           if (twoPeriodMode) {
             var sdPol = Core.sameDayPairPolicy(difficulties[c1], difficulties[c2], allowEasyMediumSameDay, twoPeriodPenaltyMode);
-            if (sdPol.allowed) rec[16] += sdPol.penalty;
+            if (sdPol.allowed) rec[16] += sdPol.penalty * sW;
           }
         }
       }
@@ -506,8 +514,9 @@
       if (gs.length >= 3) {
         var cCnt = enr.length;
         var k = cCnt + '|' + gs.join(',');
-        if (!patMap[k]) patMap[k] = { enr: gs, courseCount: cCnt, mult: 0 };
-        patMap[k].mult++;
+        if (!patMap[k]) patMap[k] = { enr: gs, courseCount: cCnt, mult: 0, rawCount: 0 };
+        patMap[k].mult += getSW(s);
+        patMap[k].rawCount += 1;
       }
     });
     var studentPatterns = Object.keys(patMap).map(function (k) { return patMap[k]; });
@@ -573,7 +582,7 @@
       }
     }
 
-    var worstInfo = Core.computeWorstPossiblePenalty(registrations, difficulties, examRequired, targets, cTargets, { consecutive3Mode: c3Mode, fairnessMultiConsec: fairness });
+    var worstInfo = Core.computeWorstPossiblePenalty(registrations, difficulties, examRequired, targets, cTargets, { consecutive3Mode: c3Mode, fairnessMultiConsec: fairness, fairnessMode: fairnessMode, studentWeights: studentWeights, twoPeriodMode: twoPeriodMode, allowEasyMediumSameDay: allowEasyMediumSameDay, twoPeriodPenaltyMode: twoPeriodPenaltyMode });
 
     return {
       earlyResult: null,
@@ -597,6 +606,8 @@
         maxCap: maxCap,
         c3Mode: c3Mode,
         fairness: fairness,
+        fairnessMode: fairnessMode,
+        studentWeights: studentWeights,
         nonStudyHolidays: nonStudyHolidays,
         registrations: registrations,
         difficulties: difficulties,
@@ -621,6 +632,7 @@
         groupStudentCount: groupStudentCount,
         maxStudentsPerDay: maxCap || 0,
         fairnessMultiConsec: fairness,
+        fairnessMode: fairnessMode,
         consecutive3Mode: c3Mode,
         autoStopPlateauSeconds: params.auto_stop_plateau_seconds || 0,
         timeLimitSeconds: timeLimitSec,
@@ -770,6 +782,9 @@
       var finalized = false;
       var globalSharedBestObj = Infinity;
       var globalSharedBestH3 = Infinity;
+      var globalLastImpMs = searchStartMs;
+      var globalAutoStoppedPlateau = false;
+      var plateauSecLimit = Number(params.auto_stop_plateau_seconds) || 0;
 
       function aggregateProgress() {
         if (!onProgress || finalized) return;
@@ -798,23 +813,32 @@
           }
         }
         var bestP = bestIdx >= 0 ? workerStates[bestIdx].progress : { phase: 'initializing', live_objective: null, live_hard_c3: null, total_improvement_pct: 0, last_delta: null, convergence_status: 'starting' };
-        var wallElapsed = (Date.now() - searchStartMs) / 1000;
+        var nowT = Date.now();
+        var wallElapsed = (nowT - searchStartMs) / 1000;
         var dispElapsed = totalTimeLimitSec ? Math.min(totalTimeLimitSec, wallElapsed) : Math.max(maxElapsed, wallElapsed);
+        var hasGlobalBest = (globalSharedBestObj < Infinity);
+        var globalSinceLast = hasGlobalBest ? Math.max(0, Math.round(((nowT - globalLastImpMs) / 1000) * 10) / 10) : 0;
+        var globalConv = !hasGlobalBest ? 'starting' : (globalSinceLast >= 20 ? 'stable' : (globalSinceLast >= 8 ? 'slowing' : 'improving'));
+        if (plateauSecLimit > 0 && hasGlobalBest && !globalAutoStoppedPlateau && globalSinceLast >= plateauSecLimit) {
+          globalAutoStoppedPlateau = true;
+          stopScheduleSearch(false);
+        }
         onProgress({
           phase: bestP.phase || 'optimizing',
           elapsed_seconds: Math.round(dispElapsed * 10) / 10,
-          seconds_since_last_improvement: minSinceLast < Infinity ? minSinceLast : 0,
+          seconds_since_last_improvement: globalSinceLast,
           improvements_count: totalImps,
           total_improvement_pct: bestP.total_improvement_pct || 0,
           live_objective: bestP.live_objective,
           live_hard_c3: bestP.live_hard_c3,
-          live_quality_index: bestP.live_quality_index,
+          live_quality_index: (bestP.live_hard_c3 && bestP.live_hard_c3 > 0) ? null : bestP.live_quality_index,
           live_penalty_per_student: bestP.live_penalty_per_student,
           last_delta: bestP.last_delta,
-          convergence_status: bestP.convergence_status || 'starting',
+          convergence_status: globalConv,
           moves_evaluated: totalMoves,
           active_workers: activeWorkers.length,
-          requested_solutions: reqSolutions
+          requested_solutions: reqSolutions,
+          has_live_snapshot: !!liveSnapshotState
         });
       }
 
@@ -827,6 +851,8 @@
         var evalOpts = {
           consecutive3Mode: meta.c3Mode,
           fairnessMultiConsec: meta.fairness,
+          fairnessMode: meta.fairnessMode,
+          studentWeights: meta.studentWeights,
           manualOverrides: meta.manualOverrides,
           titaniumLinks: meta.validLinks,
           courseDateConstraints: meta.courseDateConstraints,
@@ -838,12 +864,12 @@
         var validCandidates = [];
         var totalMovesAll = 0;
         var anyStoppedByUser = false;
-        var anyAutoPlateau = false;
+        var anyAutoPlateau = !!globalAutoStoppedPlateau;
         var lastTermReason = 'TIME_LIMIT';
 
         finishedResults.forEach(function (res) {
           totalMovesAll += res.moves || 0;
-          if (res.stoppedByUser) anyStoppedByUser = true;
+          if (res.stoppedByUser && !globalAutoStoppedPlateau) anyStoppedByUser = true;
           if (res.autoStoppedPlateau) anyAutoPlateau = true;
           if (res.terminationReason) lastTermReason = res.terminationReason;
           if (!res.assign) return;
@@ -862,6 +888,7 @@
             seed_used: res.seedUsed,
             moves: res.moves || 0,
             objective_value: evaluation.objective_score,
+            weighted_objective_value: (evaluation.weighted_objective_score !== undefined ? evaluation.weighted_objective_score : evaluation.objective_score),
             hard_c3_violations: evaluation.hard_c3_violations,
             instrumentation: res.instrumentation || null,
             schedule: builtS.schedule,
@@ -895,6 +922,9 @@
         // Sort strictly: hard_c3_violations asc, objective_value asc, consecutive_student_count asc
         validCandidates.sort(function (a, b) {
           if (a.hard_c3_violations !== b.hard_c3_violations) return a.hard_c3_violations - b.hard_c3_violations;
+          var wa = (a.weighted_objective_value !== undefined) ? a.weighted_objective_value : a.objective_value;
+          var wb = (b.weighted_objective_value !== undefined) ? b.weighted_objective_value : b.objective_value;
+          if (wa !== wb) return wa - wb;
           if (a.objective_value !== b.objective_value) return a.objective_value - b.objective_value;
           return a.evaluation.consecutive_student_count - b.evaluation.consecutive_student_count;
         });
@@ -985,6 +1015,7 @@
           extra_span_days_applied: meta.extraSpanDays,
           consecutive_3_mode_applied: meta.c3Mode,
           fairness_multi_consec_applied: meta.fairness,
+          fairness_mode_applied: meta.fairnessMode,
           difficulty_targets_applied: meta.targets,
           course_targets_applied: meta.cTargets,
           message: baseMsg + altNote + warmNote,
@@ -1040,6 +1071,14 @@
                     if (isGlobalImp) {
                       globalSharedBestH3 = bH3;
                       globalSharedBestObj = bObj;
+                      globalLastImpMs = Date.now();
+                      liveSnapshotState = {
+                        assign: msg.progress.best_assign.slice(),
+                        objective: bObj,
+                        hard_c3: bH3,
+                        elapsed_seconds: Math.round(((Date.now() - searchStartMs) / 1000) * 10) / 10,
+                        meta: meta
+                      };
                       saveBrowserAutosave(msg.progress.best_assign, msg.progress.live_objective);
                       if (shareElite) {
                         for (var ai = 0; ai < activeWorkers.length; ai++) {
@@ -1172,6 +1211,23 @@
     setTimeout(forceDeliverAll, 350);
   }
 
+  function getLiveSnapshot() {
+    if (!liveSnapshotState || !liveSnapshotState.assign || !liveSnapshotState.meta) return null;
+    var snapMeta = liveSnapshotState.meta;
+    var cleanArr = snapMeta.twoPeriodMode
+      ? consolidatePeriods(liveSnapshotState.assign, snapMeta.activeNumDays, snapMeta.adjList, snapMeta.groupStudentCount, snapMeta.maxCap)
+      : liveSnapshotState.assign;
+    var built = assignToScheduleObj(cleanArr, snapMeta.groups, snapMeta.activeSlots);
+    return {
+      schedule: built.schedule,
+      by_date: built.by_date,
+      objective_value: liveSnapshotState.objective,
+      hard_c3: liveSnapshotState.hard_c3,
+      elapsed_seconds: liveSnapshotState.elapsed_seconds,
+      two_period_mode: !!snapMeta.twoPeriodMode
+    };
+  }
+
   function getBrowserAutosave() {
     try {
       var raw = localStorage.getItem(AUTOSAVE_STORAGE_KEY);
@@ -1225,6 +1281,7 @@
     findProvenCliqueSize: findProvenCliqueSize,
     startScheduleSearch: startScheduleSearch,
     stopScheduleSearch: stopScheduleSearch,
+    getLiveSnapshot: getLiveSnapshot,
     getBrowserAutosave: getBrowserAutosave,
     clearBrowserAutosave: clearBrowserAutosave
   };

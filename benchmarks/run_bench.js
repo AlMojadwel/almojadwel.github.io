@@ -1,4 +1,4 @@
-// Smart Scheduler 3.2.4 — Reproducible Local Benchmark Runner (Node.js)
+// Smart Scheduler 3.5.12 — Reproducible Local Benchmark Runner (Node.js)
 // Usage: node benchmarks/run_bench.js [--seconds 10] [--seeds 101,202,303,404,505] [--case M1_medium_realistic]
 'use strict';
 
@@ -26,7 +26,7 @@ function main() {
   if (args.onlyCase) suite = suite.filter(c => c.name === args.onlyCase);
 
   const results = [];
-  console.log('=== Smart Scheduler 3.2.4 Benchmark Suite ===');
+  console.log('=== Smart Scheduler 3.5.12 Benchmark Suite ===');
   console.log('Time limit per seed:', args.seconds + 's | Seeds:', args.seeds.join(', '));
 
   for (const bench of suite) {

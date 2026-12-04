@@ -570,4 +570,4 @@
     exportScheduleXlsxLocal: exportScheduleXlsxLocal,
     downloadRegistrationTemplate: downloadRegistrationTemplate
   };
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,4 +1,4 @@
-// Smart Scheduler 3.2.4 — Automated Correctness, Parity & Boundary Test Suite (Node.js)
+// Smart Scheduler 3.5.12 — Automated Correctness, Parity & Boundary Test Suite (Node.js)
 // Usage: node tests/parity_tests.js
 'use strict';
 
@@ -18,7 +18,7 @@ function test(name, fn) {
     console.log('PASS:', name);
   } catch (err) {
     failed++;
-    console.error('FAIL:', name, '\n  ', err.message || err);
+    console.error('FAIL:', name, '\n  ', err.stack || err);
   }
 }
 
@@ -356,6 +356,103 @@ test('W_max >= objective_score & GQI in [0, 100] (Counterexample + 1P/2P Stress 
     assert(ev.global_quality_index >= 0 && ev.global_quality_index <= 100,
       'Stress case #' + t + ' GQI out of bounds: ' + ev.global_quality_index);
   }
+});
+
+
+// 10. Fairness 2.0 (Progressive) + Student Priority Weights Parity & Stress Rank Verification
+test('Fairness 2.0 (Progressive), Student Priority Weights parity, W_max >= objective, and stress_rank', function () {
+  const tc = generateCase({
+    name: 'v330_fairness_weights',
+    seed: 3302026,
+    numCourses: 18,
+    numStudents: 45,
+    avgCourses: 5,
+    spanDays: 11,
+    holidays: []
+  });
+  const sIds = Object.keys(tc.params.registrations);
+  const weights = {};
+  weights[sIds[0]] = 25;
+  weights[sIds[1]] = 10;
+  weights[sIds[2]] = 3;
+  weights[sIds[3]] = 2;
+
+  const modes = ['standard', 'progressive'];
+  for (let mi = 0; mi < modes.length; mi++) {
+    const fMode = modes[mi];
+    const prep = SolverClient.prepareProblemPayload(Object.assign({}, tc.params, {
+      blocked_weekdays: [4],
+      non_study_holidays: [],
+      consecutive_3_mode: 'hard',
+      fairness_multi_consec: true,
+      fairness_mode: fMode,
+      student_weights: weights,
+      time_limit_seconds: 1,
+      seed: 77
+    }), Core);
+    assert(!prep.earlyResult, 'v330 parity case should be feasible');
+    let doneMsg = null;
+    WorkerNode.runOptimization(prep.workerPayload, m => { if (m.type === 'done') doneMsg = m; }, () => false, true);
+    assert(doneMsg && doneMsg.assign);
+    const built = SolverClient.assignToScheduleObj(doneMsg.assign, prep.meta.groups, prep.meta.activeDates);
+    const wEval = WorkerNode.evaluatePayloadAssign(prep.workerPayload, doneMsg.assign);
+    const ev = Core.evaluateSchedule(
+      built.schedule, prep.meta.registrations, prep.meta.difficulties, prep.meta.examRequired,
+      prep.meta.nonStudyHolidays, prep.meta.targets, prep.meta.cTargets, prep.meta.maxCap,
+      {
+        consecutive3Mode: 'hard',
+        fairnessMultiConsec: true,
+        fairnessMode: fMode,
+        studentWeights: weights
+      }
+    );
+    assert.strictEqual(doneMsg.objective, ev.weighted_objective_score, 'Solver vs Core weighted objective mismatch (' + fMode + ')');
+    assert.strictEqual(wEval.objective, ev.weighted_objective_score, 'Worker vs Core weighted objective mismatch (' + fMode + ')');
+    assert(prep.workerPayload.worstPossiblePenalty >= doneMsg.objective, 'Weighted W_max must cover weighted worker objective (' + fMode + ')');
+    assert.strictEqual(doneMsg.hardC3Violations, ev.hard_c3_violations, 'Solver vs Core H3 mismatch (' + fMode + ')');
+    assert.strictEqual(wEval.hardC3Violations, ev.hard_c3_violations, 'Worker vs Core H3 mismatch (' + fMode + ')');
+    assert(ev.worst_possible_penalty >= ev.objective_score, 'Unweighted W_max < unweighted objective for ' + fMode);
+    assert(ev.global_quality_index >= 0 && ev.global_quality_index <= 100, 'GQI out of bounds for ' + fMode);
+    // Verify stress_rank metadata
+    assert(Array.isArray(ev.all_student_cases) && ev.all_student_cases.length > 0, 'student_cases missing');
+    assert.strictEqual(ev.all_student_cases[0].stress_rank, 1, 'First student must have stress_rank 1');
+    for (let si = 0; si < ev.all_student_cases.length; si++) {
+      const scObj = ev.all_student_cases[si];
+      assert(scObj.stress_rank >= 1 && scObj.stress_rank <= scObj.total_evaluated_students, 'Invalid stress_rank');
+      assert(scObj.more_pressured_pct >= 0 && scObj.more_pressured_pct <= 100, 'Invalid more_pressured_pct');
+    }
+  }
+  // 10b. Verify strict calendar date validation rejects rollover dates
+  ['2027-02-31', '2027-13-01', '2027-04-31', '2027-00-10'].forEach(function (badDate) {
+    let threw = false;
+    try { Core.isoToOrdinal(badDate); } catch (_) { threw = true; }
+    assert(threw, 'isoToOrdinal must reject invalid calendar date: ' + badDate);
+  });
+
+  // 10c. Verify defaultExamRequired keeps undated courses as written exams (only non-written keywords excluded)
+  const reqCheck = Core.defaultExamRequired(['PDEn 015', 'BSCn 014', 'مشروع تخرج', 'Seminar 1'], ['PDEn 015', 'BSCn 014']);
+  assert.strictEqual(reqCheck['PDEn 015'], true, 'Undated course PDEn 015 must default to written exam');
+  assert.strictEqual(reqCheck['BSCn 014'], true, 'Undated course BSCn 014 must default to written exam');
+  assert.strictEqual(reqCheck['مشروع تخرج'], false, 'Graduation project keyword must default to non-written');
+  assert.strictEqual(reqCheck['Seminar 1'], false, 'Seminar keyword must default to non-written');
+
+  // 10d. Verify stress_rank consistency (different exam counts with 0 pressure get distinct ranks)
+  //      and student_penalty invariance across standard vs progressive fairness modes
+  const rankSched = { A: '2026-12-01', B: '2026-12-05', C: '2026-12-10', D: '2026-12-15' };
+  const rankRegs = { S4: ['A', 'B', 'C', 'D'], S3: ['A', 'B', 'C'] };
+  const rankEv = Core.evaluateSchedule(rankSched, rankRegs, {}, {}, [], null, null, null, { consecutive3Mode: 'hard' });
+  const rS4 = rankEv.all_student_cases.find(x => x.student === 'S4');
+  const rS3 = rankEv.all_student_cases.find(x => x.student === 'S3');
+  assert.strictEqual(rS4.stress_rank, 1, 'S4 (4 exams) should rank #1');
+  assert.strictEqual(rS3.stress_rank, 2, 'S3 (3 exams) should rank #2 (distinct from S4)');
+
+  const invSched = { E1: '2026-12-01', E2: '2026-12-02', E3: '2026-12-05', E4: '2026-12-06' };
+  const invRegs = { S1: ['E1', 'E2', 'E3', 'E4'] };
+  const evStd = Core.evaluateSchedule(invSched, invRegs, {}, {}, [], null, null, null, { fairnessMultiConsec: true, fairnessMode: 'standard' });
+  const evPrg = Core.evaluateSchedule(invSched, invRegs, {}, {}, [], null, null, null, { fairnessMultiConsec: true, fairnessMode: 'progressive' });
+  assert.strictEqual(evStd.all_student_cases[0].student_penalty, evPrg.all_student_cases[0].student_penalty,
+    'Actual student_penalty must remain invariant across standard vs progressive fairness modes');
+  assert(evPrg.objective_score > evStd.objective_score, 'Progressive objective must be higher than standard for 2 consecutive pairs');
 });
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed.');

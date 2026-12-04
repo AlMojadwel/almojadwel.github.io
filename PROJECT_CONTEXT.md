@@ -1,0 +1,71 @@
+# Smart Scheduler (المُجدول) — Project Context & AI Handover Guide
+
+> **Read this file first** before proposing architectural changes, modifying evaluation formulas, or adding features. It documents the architecture, locked design decisions, domain constraints, UI/UX conventions, and current release status.
+
+## 1. Project Identity & Lineage
+- **Name:** Smart Scheduler (المُجدول)
+- **Current Version:** `3.5.12` (Updated: December 2026)
+- **Developer:** Eng. Abdelhady Ibrahim Mahrous (`https://github.com/engabdelhadymahrous`)
+- **Origin / Lineage:** Evolution and full web expansion of **Automated AI Exam Scheduler** (Jan – Apr 2026) engineered by **Eng. Abdullah Ibrahim Mahrous** (`https://abdullah-schedular-project.netlify.app/`), which pioneered Python-based CSP backtracking + max-clique heuristics and a multi-threaded Tkinter 2D conflict matrix GUI.
+- **Deployment Target:** 100% static client-side web app hosted on **GitHub Pages** (zero backend, zero database, zero server costs, compatible with older college PCs; SheetJS is loaded via jsDelivr CDN). Optional lightweight Cloudflare Worker (`cloudflare/student_portal_worker.js`) enables short Student Portal share URLs.
+- **Privacy Guarantee:** All student registrations, names, IDs, and schedules remain strictly local inside the user's browser (`localStorage` with 14-day TTL measured from last save `savedAt`). No student data is ever transmitted to external servers or AI APIs. Student Portal links are single-cohort share links containing student IDs and their exam dates only (no student names, no penalty scores); anyone with the link can look up any student ID in that cohort. If the optional Cloudflare Worker (`cloudflare/student_portal_worker.js`) is configured, the compressed cohort payload is stored in Cloudflare KV for 90 days.
+
+---
+
+## 2. File & Module Architecture
+| File | Responsibility |
+| :--- | :--- |
+| `index.html` | Main single-page UI (RTL Arabic default + EN toggle, Simple/Advanced mode, collapsible Generate accordions, persistent Live Progress controls, modals). |
+| `student.html` | Standalone bilingual Student Portal page (ID-only lookup, personal timetable & study gaps, dark mode, print support). |
+| `style.css` | Light/dark themes, responsive grids, print layout, modals (layered `#studentModal` at `z-index: 1050`), compact metric cards, clickable consecutive pills, before/after diff banner. |
+| `js/site_config.js` | Deployment & developer config (`developerLinkedIn`, `portalShortenerUrl` for Cloudflare Worker short links). |
+| `js/about.js` | Standalone bilingual "About" modal module (reads `window.SITE_CONFIG`). |
+| `js/portal_share.js` | Generates compressed/shortened Student Portal share links (anonymized IDs + dates only) and preview modal. |
+| `js/student_portal.js` | Client-side decoder & UI controller for `student.html` (bilingual AR/EN, dark mode, ID lookup, `#spLoadStatus` error/status banners). |
+| `cloudflare/student_portal_worker.js` | Optional Cloudflare Worker + KV URL shortener for clean Student Portal links. |
+| `js/core.js` | Pure deterministic mathematical engine: calendar/gap math, `pairGapPenalty`, `multiConsecPenalty`, `resolveStudentWeight`, `computeWorstPossiblePenalty` (`W_max`), conflict graph builder, and `evaluateSchedule` (returns unweighted `objective_score`, internal `weighted_objective_score`, `global_quality_index`, `stress_rank`). |
+| `js/importers.js` | Flexible Excel/CSV/HTML-XLS registration & schedule importer (auto-detects Arabic/English headers including `student_levels` & Ibn Al-Haytham reports). |
+| `js/solver_client.js` | Problem builder & multi-worker orchestrator: Titanium Links grouping, `penEdges` construction (weighted by `student_weights`), `studentPatterns`, Clique-Cut infeasibility proof, auto-worker cap (`Math.floor(hardwareConcurrency / 2)`, clamped `1..4`), cooperative elite sharing, global plateau timer (`globalLastImpMs`), and candidate ranking by `weighted_objective_score`. |
+| `js/solver_worker_node.js` | Source of truth for the hybrid optimization engine (DSATUR, Tabu Search, Kempe Chain, ALNS, Path Relinking) + `evaluatePayloadAssign` test helper. Uses `Int32Array` throughout for high performance. **Do not modify unless explicitly requested.** |
+| `js/solver_worker_code.js` | Browser Web Worker bundle embedding `solver_worker_node.js` as `window.SOLVER_WORKER_SOURCE`. **Must always remain 100% byte-for-byte identical to `solver_worker_node.js`.** |
+| `js/app.js` | UI controller, interactive drag-and-drop editor (red `⚠️` same-period conflict vs. amber `⚡` two-period difficulty violation), multi-run tab retention, consolidated 5-card dashboards, clickable consecutive drill-down modals, Before/After Edit Impact student comparison, multi-level & special-needs priority manager, guided tutorial, and full AR/EN i18n (`I18N_EN` + `I18N_EN_TIPS`). |
+| `tests/parity_tests.js` | Automated Node.js test suite (10 tests) verifying 100% parity between `Core` (`weighted_objective_score`) and `Worker`, weighted & unweighted `W_max` bounds, boundary cases, two-period policies, Fairness 2.0, and student priority weights. |
+| `tests/importer_tests.js` | Automated Node.js test suite verifying CSV registration parsing, names/levels extraction, quoted fields, and two-period schedule imports. |
+| `benchmarks/` | Synthetic benchmark generator and ablation runners (`run_bench.js`, `ablation_bench.js`). |
+
+---
+
+## 3. Locked Design Decisions (DO NOT RE-OPEN AS BUGS)
+1. **All-Pairs Penalty Calculation (`Core.evaluateSchedule` & `penEdges`) is Intentional and Final:**
+   - `pairGapPenalty(gap, target)` returns `0` whenever `gap >= target`. Non-adjacent pairs only activate when a student has 3+ exams compressed into a tight window (capturing cumulative exam fatigue) and enable `O(1)` incremental `penEdges` evaluation inside the Web Worker.
+   - `prep_satisfaction_pct` intentionally measures direct preparation before each exam as a complementary metric.
+2. **No Penalty on Empty Days or Schedule Span Length is Intentional:**
+   - The user defines the exam calendar window; student rest takes strict priority over artificially compressing days.
+3. **Always-Fair Unweighted Comparison Score (`1×`) vs. Internal Weighted Optimization (`v3.5.3`):**
+   - Student priority weights (`2×` / `3×` / `5×` / `10×` / `25×` / `100×`) are active strictly inside the optimization engine (`solver_worker_node.js`) and multi-worker candidate ranking (`weighted_objective_score`).
+   - All displayed evaluation metrics (**Penalty Score `objective_score`**, **Penalty/Student**, and **Relative Quality `GQI`**) are always computed on the real unweighted (`1×`) batch scale so schedules generated with and without priorities can be compared apples-to-apples with zero extra cards or jargon.
+   - Note: Live progress penalty during an active search reflects the solver's live weighted objective; once finished, the delivered schedule displays the unweighted `1×` score.
+4. **Global Quality Index (`GQI`) is a Conservative Relative Metric:**
+   - `W_max` (`computeWorstPossiblePenalty` with `studentWeights: null`) is a **Conservative Theoretical Upper Bound** guaranteed mathematically (`W_max >= objective_score`) across all valid 1-period and 2-period schedules.
+   - For **invalid schedules** (`valid === false`), `GQI` is displayed as **Invalid / غير صالح** while `objective_score` and diagnostic counts remain visible.
+5. **Credit-Hour System & Multi-Level / Special-Needs Priorities (`v3.5.4`):**
+   - Courses are **not** bound to academic years (seniors may retake 1st-year courses). Seniority priority is applied **per student** via imported `student_levels` (multiple levels selectable simultaneously with independent weights `Off/2×/3×/5×`, plus an interactive `👁️` search/exclude modal per level) or individual student search chips (`2×/3×/5×/10×` for seniors; `3×/10×/25×/100×` for special-needs).
+   - Overlap rule: when a student qualifies for multiple priorities (e.g., graduating level + special-needs), the engine takes **`Math.max`** (never multiplies them).
+   - Privacy: Priority settings live in a collapsed Advanced accordion with a dedicated **`🙈 إخفاء الأسماء هنا`** mask toggle, and never appear in printed reports or the Student Portal.
+6. **Clean Administrative UX Conventions (`v3.5.4` – `v3.5.10`):**
+   - **Consolidated 5-Card Dashboard:** Both Generated and Compare tabs show 5 smart cards (`Penalty Score + /student`, `Relative Quality`, `Exam Days + date range`, `Prep Time Met + shortfalls/avg gap`, and a unified `Consecutive Exams` card with 3 clickable drill-down pills: `3+ Consec`, `Multi 2+2`, `2-Day Consec`) + 1 optional card for Two-Period mode. `Max Students/Day` and `Conflicts` big cards are intentionally omitted (`Conflicts` is shown as a crisp inline badge next to the schedule title).
+   - **Live Progress Box:** 5 essential cards in one row (`Elapsed`, `Since Last Imp.`, `Best Penalty`, `Global Quality`, `Moves Tested`). Action buttons (`#liveStopGenerateBtn`, `#takeLiveSnapshotBtn`) are kept **outside** `#liveProgressBody` so high-frequency progress updates never destroy buttons mid-click.
+   - **Visual Comparison:** Day-by-day visual comparison (`state.visCompareOpen`) starts **collapsed (`false`)** by default.
+   - **Edit Impact Before/After Comparison:** Opening any affected student from the Edit Impact modal includes a Before/After diff banner, moved-course badges, and an instant **`After ⇄ Before`** view toggle.
+   - **Documentation Sync Rule:** Whenever UI cards, metrics, or major workflows change, always update `renderMetricsGuideHtml()`, `?` tooltips (`data-i18n-tip` / `I18N_EN_TIPS`), the 6-step Guided Tutorial (`getTutSteps()`), and this `PROJECT_CONTEXT.md` file in the same release.
+7. **No External AI Bot in Core Version:**
+   - Dismissed to preserve 100% local privacy, zero API key exposure on static GitHub Pages, and deterministic reliability.
+
+---
+
+## 4. Verification Checklist for Any Future Release
+1. Validate JS syntax/structure across all **15** `.js` files (including `js/site_config.js`, `js/about.js`, `js/portal_share.js`, `js/student_portal.js`, `cloudflare/student_portal_worker.js`) and CSS brace balance in `style.css`.
+2. Verify `JSON.parse(SOLVER_WORKER_SOURCE) === solver_worker_node.js` (100% literal parity).
+3. Verify 100% i18n coverage (`data-i18n` in `index.html` vs `I18N_EN`, and `data-i18n-tip` vs `I18N_EN_TIPS`), zero duplicate DOM IDs in `index.html` & `student.html`, and unified `?v=` cache-busting tags.
+4. Run `node tests/parity_tests.js` (when Node.js is available) and confirm all **10 / 10** tests pass with 0 mismatches.
+5. Never alter solver heuristics in `solver_worker_node.js` when making UI/UX changes, and keep `fairnessMode` defaulting to `'standard'` and `studentWeights` defaulting to `null`.

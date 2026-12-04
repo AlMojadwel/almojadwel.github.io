@@ -1,5 +1,195 @@
 # Changelog — Smart Scheduler (المُجدول)
 
+## [3.5.12] — 2026-12-04 (Importer Test Suite Fix & Import Instruction Text Alignment)
+
+### Fixes
+- **Fixed Automated Importer Tests (`tests/importer_tests.js`):** Loaded `js/core.js` before `js/importers.js`, updated property names to match the live API (`suggested_mapping`, `header_row`, `selected_sheet`, `student_names`, `student_levels`, direct `parseScheduleFile()` map), and added Test 4 verifying that dateless courses in a dated sheet remain exam-required by default and are flagged for admin review.
+- **Aligned Import Instructions (`index.html`, `js/app.js`):** Updated both Arabic and English `data_p` text to accurately state that all courses default to written exams (except Graduation Projects/Seminars) and dateless courses are flagged for manual review rather than auto-excluded.
+
+## [3.5.11] — 2026-12-04 (Audit Release: Parity Test #10 Fix, Importer Tests, Unscheduled Diff & Docs Accuracy)
+
+### Audit Fixes & Additions
+- **Fixed Parity Test #10 (`tests/parity_tests.js`):** Updated lines 409–410 to compare weighted worker objective against `ev.weighted_objective_score` (preserving the unweighted `1×` display `ev.objective_score`), and added an explicit assertion verifying `prep.workerPayload.worstPossiblePenalty >= doneMsg.objective`.
+- **Added Automated Importer Tests (`tests/importer_tests.js`, `js/importers.js`):** Made `js/importers.js` Node-compatible (`globalThis` fallback) and added `tests/importer_tests.js` covering Arabic/English CSV imports, quoted fields, and two-period schedule imports.
+- **Handled `Scheduled → Unscheduled` in Student Before/After Diff (`js/app.js`):** Courses removed from a schedule now appear in the student's Before/After diff banner and show an `أُزيلت (غير مجدولة)` badge on the "Before" view.
+- **Updated Deployment & Privacy Docs (`README.md`, `PROJECT_CONTEXT.md`, `js/portal_share.js`, `benchmarks/ablation_bench.js`):**
+  - Added `student.html` to the GitHub Pages deployment file list in `README.md`.
+  - Clarified single-cohort Student Portal link scope (IDs + dates only, no names/scores) in both the share modal and `PROJECT_CONTEXT.md`.
+  - Clarified 14-day `localStorage` TTL is measured from last save (`savedAt`).
+  - Renamed ablation configurations in `benchmarks/ablation_bench.js` to accurately describe feature-disabled current-engine ablations.
+
+## [3.5.10] — 2026-12-04 (Before/After Student Timetable Comparison on Edit Impact & Pre-Release Full Audit)
+
+### Improvements & Audit Fixes
+- **Before / After Student Timetable Comparison (`js/app.js`, `style.css`):**
+  - Opening any student from the **Last Edit Impact** modal now displays a crisp **Before vs. After Diff Banner** showing pressure delta (`Before ← After`), consecutive pairs delta, and the exact moved courses (`oldDate ← newDate`).
+  - Added an instant **`بعد التعديل (الحالي)` ⇄ `قبل التعديل`** toggle inside the student visual modal so you can flick between the student's old and new timetables (with study gaps and full visual calendar grid) in place, with inline moved-course badges (`نُقلت من ...` / `نُقلت إلى ...`).
+  - Added a **Show / Hide Student Names** privacy toggle directly inside the Edit Impact modal.
+- **Pre-Release Audit Cleanup (`js/app.js`):** Removed stale `seniorLevelSelect` listener reference, cleaned up duplicate calls in `togglePriorityMaskBtn.onclick`, and ensured `syncPriorityMaskBtnUI()` runs cleanly on language switch.
+
+## [3.5.9] — 2026-12-04 (Vertical Centering Fix for Student Portal Preview Button)
+
+### Fix
+- **Centered `.about-link-btn` Text Vertically (`style.css`):** Switched `.about-link-btn` from `display: inline-block` to `display: inline-flex; align-items: center; justify-content: center;` so the **«👁️ معاينة صفحة الطالب ↗»** button aligns perfectly centered alongside **«📋 نسخ الرابط للطلاب»** inside `.btn-row`.
+
+## [3.5.8] — 2026-12-04 (Interactive Consecutive-Students Drill-Down Modals, Bilingual Tooltips & Updated Guides/Tutorial)
+
+### Improvements & Fixes
+- **Clickable Consecutive & Same-Day Double Exam Drill-Downs (`js/app.js`, `style.css`):**
+  - Clicking any pill in the **Consecutive Exams** card (`3+ متتالي`, `متعدد (2+2)`, `يومين متتاليين`) — or the **Same-Day Double Exams** count in Two-Period mode — opens a wide modal listing all affected students **sorted by pressure score** (highest first).
+  - Includes instant ID/name search, a **Show/Hide Student Names** privacy toggle right inside the modal, and a **View Timetable** button that opens the visual student modal cleanly on top (`z-index: 1050`).
+- **Updated Metrics Guide, Bilingual `?` Tooltips & Guided Tutorial (`index.html`, `js/app.js`):**
+  - Rewrote `renderMetricsGuideHtml()` (AR & EN) to match the consolidated 5-card dashboard, unweighted (`1×`) comparison score, and interactive consecutive pills.
+  - Added full English translations (`data-i18n-tip`) for all 9 `?` help tooltips in `index.html`.
+  - Updated the 6-step Interactive Guided Tutorial (AR & EN) to cover Simple/Advanced modes, Two-Period mode, multi-level & special-needs priorities, Plateau Auto-Stop, amber vs. red conflict highlights, clickable drill-downs, and Student Portal sharing.
+  - Synced the Auto-Workers dropdown label formula (`hardwareConcurrency / 2`) with `solver_client.js`.
+
+## [3.5.7] — 2026-12-04 (Consolidated Smart Metric Cards, Compact Live Progress & Default-Collapsed Visual Comparison)
+
+### Improvements & Fixes
+- **Consolidated Schedule Summary Cards (`js/app.js`, `style.css`):** Reduced both the Generated and Compare evaluation dashboards from 13–14 cards down to **5 clean, information-dense cards** (+1 when Two-Period mode is active):
+  - **Penalty Score** with per-student average directly underneath.
+  - **Relative Quality (GQI)**.
+  - **Exam Days** with start → end date range underneath.
+  - **Prep Time Met (%)** with shortfalls count & average study gap underneath.
+  - **Consecutive Exams** unified card with 3 crisp pills (`3+ Consec`, `Multi 2+2`, `2-Day Consec`).
+  - Removed the redundant `Max Students/Day` and `Conflicts` big cards, replacing the latter with a crisp inline status badge (`✓ بلا تعارضات` / `⚠️ X تعارض`) beside the schedule title.
+- **Streamlined Live Progress Box (`js/app.js`):** Reduced live search metrics from 9 cards to **5 essential cards** in a single row (`Elapsed`, `Since Last Imp.`, `Best Penalty`, `Global Quality`, `Moves Tested`).
+- **Fixed Visual Comparison Initial State (`js/app.js`):** Set `state.visCompareOpen = false` initially so the day-by-day visual comparison always starts collapsed until explicitly expanded.
+
+## [3.5.6] — 2026-12-04 (Fixed Unresponsive Inline Stop & Live Snapshot Buttons)
+
+### Critical Fix
+- **Fixed Inline Stop & Live Snapshot Buttons (`index.html`, `js/app.js`):** Separated persistent action controls (`#liveStopGenerateBtn`, `#takeLiveSnapshotBtn`) from the frequently-updated stats container (`#liveProgressBody`) inside `#liveProgress`. Previously, high-frequency multi-worker progress updates replaced `innerHTML` every ~50ms, destroying the button between `mousedown` and `mouseup` and preventing `click` from firing.
+
+## [3.5.5] — 2026-12-04 (Global Plateau Timer Fix, Combobox Alignment & Cleaner Action Bar)
+
+### Fixes & Improvements
+- **Fixed Global Plateau Timer & Auto-Stop (`js/solver_client.js`):** Tracked `globalLastImpMs` across parallel workers so **`منذ آخر تحسّن`** no longer resets to `0s` on secondary workers' local moves, and enforced a true global plateau auto-stop across all workers when the configured idle threshold is reached.
+- **Fixed Combobox Vertical Alignment (`style.css`):** Removed the extra `margin-top: 4px` on `.cb-wrap` so searchable course dropdowns align flush with adjacent `<select>` and `<input>` fields inside `.grid`.
+- **Calmer Generated Schedule Action Bar & Compact Metric Cards (`js/app.js`, `style.css`):** Styled secondary export/utility buttons subtly so **«🔄 استكمال التحسين»** and **«🎓 رابط بوابة الطلاب»** stand out clearly, and tightened metric card padding so the timetable sits higher on screen.
+- **Accurate Auto-Workers Badge (`js/app.js`):** Synced the Engine Options accordion badge formula (`hardwareConcurrency / 2`, clamped `1..4`) with `solver_client.js`.
+
+## [3.5.4] — 2026-12-04 (Inline Stop Button in Live Progress, Multi-Level Independent Priorities, Level Search/Exclude Modal & Generate UX Fixes)
+
+### Improvements & Fixes
+- **Inline Stop Button Inside Live Progress Box (`js/app.js`, `style.css`):** Added a synced **`⏹ إيقاف واستلام أفضل حل`** button right in the `#liveProgress` header so you can stop searches immediately while monitoring live metrics or inspecting previous schedules without scrolling back up.
+- **Restored Plateau Auto-Stop Visibility (`index.html`):** Moved `plateauStopWrap` back into the top Quick-Run card directly beneath **`بحث مفتوح`** so it appears immediately when enabled in both Simple and Advanced modes.
+- **Removed Duplicate Warm-Start Input (`index.html`, `js/app.js`):** Removed the redundant file input inside **«⚙️ خيارات المحرك»** — the clean **`📂 تحسين فوق جدول سابق`** button in the Quick-Run card serves both Simple and Advanced modes.
+- **Multi-Level Priority with Independent Weights, Search/Exclude Modal & Privacy Mask (`index.html`, `js/app.js`, `style.css`):**
+  - Select multiple academic levels simultaneously with independent weights per level (`بدون 1×` / `2×` / `3×` / `5×`).
+  - Click `👁️` next to any level to search students by ID/name and exclude specific individuals from that level's priority.
+  - Added per-student weight overrides on manually added graduating/senior student chips (`افتراضي` / `2×` / `3×` / `5×` / `10×`).
+  - Added a dedicated **`🙈 إخفاء الأسماء هنا`** privacy mask toggle inside the Priority section and shortened the English accordion title to **`🎯 Graduating & Special-Needs Priority`**.
+
+## [3.5.3] — 2026-12-04 (Always-Fair Unweighted Comparison Score & Student Portal Language Toggle Fix)
+
+### Fixes & Improvements
+- **Always-Fair Unweighted Comparison Metrics (`js/core.js`, `js/solver_client.js`):**
+  - Priority weights (`2×` / `10×` / `25×` / `100×`) remain active strictly inside the optimization engine and candidate ranking (`weighted_objective_score`).
+  - Displayed **Penalty Score (`objective_score`)**, **Penalty/Student**, and **Relative Quality (GQI)** are now always computed on the real unweighted (`1×`) batch scale — allowing clean, apples-to-apples comparisons between prioritized and standard schedules with zero extra cards or jargon.
+- **Fixed Student Portal Status Message Language Switching (`js/student_portal.js`, `student.html`):** Corrected element ID reference (`spLoadStatus`) so empty-link and error banners switch immediately between Arabic and English when toggling the language button, and added Dark Mode styling for alert banners.
+
+## [3.5.2] — 2026-12-04 (Proportional Two-Period Policy Penalties, Absolute 100× Priority, Default-Collapsed Visual Compare & Full AR/EN Audit)
+
+### Improvements
+- **Proportional Disallowed Two-Period Penalties (`js/core.js`):** Scaled disallowed two-period difficulty pair penalties cleanly with the selected two-period policy mode so they always remain strictly above allowed pairs (`Emergency`: `900 / 1200`, `Balanced`: `550 / 750`, `Flexible`: `300 / 450`).
+- **Absolute Zero-Penalty Priority (`100×`) (`index.html`, `js/app.js`, `js/core.js`, `js/solver_worker_node.js`):** Added **`مطلقة — تصفير الضرر (100×)`** to both the global Special-Needs weight selector and per-student chip dropdowns (with weight clamp raised to `100×`) to drive 1–3 critical cases to `0` penalty whenever mathematically feasible without risking solver infeasibility.
+- **Visual Day-by-Day Comparison Collapsed by Default (`js/app.js`):** Keeps the Compare tab compact until you explicitly click to expand the visual side-by-side comparison.
+- **Full AR/EN & Student Portal i18n Audit (`js/student_portal.js`, `js/app.js`):**
+  - Fixed `student.html` status/error messages staying in Arabic after toggling the language button to English.
+  - Added all 6 missing English weekday translations (`day_sun`..`day_fri`) to `I18N_EN` — achieving **100% (`164/164`)** i18n key coverage across `index.html`.
+
+## [3.5.1] — 2026-12-04 (Search Completion Alerts, Amber Two-Period Policy Violations, Logical Level Sorting & UI Polish)
+
+### Improvements
+- **Search Completion Notification & Chime (`js/app.js`):** When a search finishes (time limit, plateau stop, or optimal convergence), the app plays a soft 2-note chime, sends a Desktop Notification (if permitted), and updates the browser tab title (`✅ انتهى البحث`) until you return.
+- **Two-Period Difficulty Violation Distinction & Fair Penalty (`js/core.js`, `js/app.js`, `style.css`):**
+  - Differentiated physical same-period conflicts (**Red `⚠️`**) from disallowed two-period difficulty pairs (**Amber `⚡`** — e.g., `Hard + Any` or `Medium + Medium` across Period 1 & Period 2) with explicit explanatory tooltips.
+  - Added fair proportional penalties in manual evaluation: **`+800` objective / `+140` student pressure** for `Hard + Any` across two periods, and **`+600` / `+110`** for `Medium + Medium` (or disallowed `Easy + Medium`).
+- **Logical Level Sorting, Counts & Student Preview (`index.html`, `js/app.js`):** Sorted academic levels logically (`إعدادي ← الأول ← الثاني ← الثالث ← الرابع ← الخامس`), displayed student counts next to each level, and added a **«👁️ عرض الطلاب»** modal button.
+- **UI Polish (`index.html`, `js/app.js`, `style.css`):**
+  - Matched unified Combobox trigger styling to native `<select>` elements across Light & Dark modes.
+  - Restricted the Compare-tab **Fairness Policy** selector to Advanced mode (`adv-only`).
+  - Added a clean **«📂 تحسين فوق جدول سابق»** quick button in the Quick-Run card (accessible in both Simple & Advanced modes).
+
+## [3.5.0] — 2026-12-04 (Clean Generate Dashboard, Unified Searchable Combobox, Persistent Multi-Run Tabs & Per-Student Priority)
+
+### Major UX Improvements
+- **Persistent Multi-Run Solution Tabs & Non-Destructive Background Search (`js/app.js`, `style.css`):**
+  - Starting a new search or clicking **«استكمال التحسين»** no longer wipes the current schedule from view — you can continue browsing the timetable, inspecting students, and checking intersections while the new search runs in the background.
+  - When the search finishes, newly generated schedules are **appended as new tabs** right beside your previous schedules (with closable `×` tabs and a **«🗑️ مسح الكل»** button), so you never lose a previous schedule when iterating.
+- **Per-Student Priority Override (`index.html`, `js/app.js`, `style.css`):** Keep a global default priority weight for Special-Needs students (`3×` / `10×` / `25×`) while optionally overriding any individual student's weight directly inside their chip (`افتراضي` / `3×` / `10×` / `25×`).
+- **Unified Searchable Dropdown / Combobox (`js/app.js`, `style.css`):** Consolidated search and selection into a single clean Combobox across all course selectors (`ovCourseA`, `ovCourseB`, `dcCourse`, `conflictCourseFilter`, `cmpEditCourse`, `manualEditCourse`) with auto-focused search, keyboard navigation (`↑`/`↓`/`Enter`/`Esc`), and full Dark Mode & RTL support.
+- **Decluttered «Generate Schedules» Dashboard (`index.html`, `js/app.js`, `style.css`):**
+  - Elevated daily essentials (`Time Limit` + `Unlimited`, `Extra Rest Days`, `Max Capacity`, and the primary **Start Search** button) into a compact top Quick-Run card.
+  - Organized advanced policies, student priorities, and engine options/warm-start into 3 clean collapsible accordions with live status summary badges, and converted verbose field hints into compact `?` tooltips.
+
+## [3.4.4] — 2026-12-04 (Persistent Same-Day Conflict Highlighting on Manual Edits)
+
+### Improvements
+- **Persistent Same-Day Conflict Highlighting (`js/app.js`, `style.css`):** Any two (or more) courses with an active same-day conflict now stay visibly highlighted in red (`conflict-pill` + `⚠️` prefix + partner tooltip) along with a red accent on their day row (`has-conflict-day`) across both the **Evaluate/Compare** and **Generated Solutions** tables (in both Light and Dark modes) until the conflict is resolved.
+
+## [3.4.3] — 2026-12-04 (Baseline Fatigue in Student Pressure, Priority Toggles, Auto Worker Count & Global Deselect)
+
+### Improvements
+- **Realistic Cumulative Fatigue in `student_penalty` (`js/core.js`):** Restored the fixed baseline multi-consecutive fatigue (`+40` per extra consecutive pair) inside `student_penalty` so students with 3+ consecutive pairs keep their true stress ranking while remaining 100% invariant across fairness policy switches (`Standard` / `Progressive` / `Off`).
+- **Independent Priority Enable/Disable Toggles (`index.html`, `js/app.js`):** Added separate checkboxes (`enableSeniorPriority`, `enableSpecialPriority`) so you can temporarily disable graduating-level priority, special-needs priority, or both without clearing saved student IDs.
+- **Search Speed Selector Polish (`index.html`, `js/app.js`):** Dynamically displays the detected auto worker count (e.g., `Auto by device — 4 workers`), added option `3` (`High (3)`), and refined option `1` wording for accuracy.
+- **Click Anywhere / `Esc` to Clear Course Selection (`js/app.js`):** Clicking anywhere outside course pills/modals or pressing `Escape` now immediately clears multi-course highlighting and hides the intersection bar.
+
+## [3.4.2] — 2026-12-04 (Cumulative Multi-Course Intersection & Calendar Holiday Shortcuts)
+
+### Improvements
+- **Cumulative Multi-Course Selection (2, 3+ Courses without Ctrl) (`js/app.js`):** Clicking courses in any schedule table now accumulates them seamlessly (highlighting all selected courses together, computing combined safe/conflicting days, and showing the exact intersection `A ∩ B ∩ C` of students enrolled in all selected courses with a modal list). Clicking a selected course again removes it; clicking empty space or `×` clears the selection.
+- **Direct Non-Study Holiday Shortcut in Visual Calendar (`js/app.js`):** Normal click/drag adds or removes regular study holidays; holding `Ctrl` or `Shift` while clicking/dragging directly adds, switches, or removes non-study holidays without changing any checkboxes.
+
+## [3.4.1] — 2026-12-04 (UX Polish: Searchable Course Pickers, Default Names in Shared/Impact Modals & Compare Fairness Bar)
+
+### Improvements
+- **Student Names Shown by Default in Shared & Impact Modals (`js/app.js`):** When student names are present in the imported sheet, the Shared Students modal and Edit Impact modal now display student names automatically by default (while keeping the public `student.html` portal 100% name-free).
+- **Searchable Course Dropdowns Everywhere (`js/app.js`, `style.css`):** Added a clean, reusable `attachSelectSearch()` filter to all course dropdowns across the platform (`ovCourseA`, `ovCourseB`, `dcCourse`, `conflictCourseFilter`, `manualEditCourse`) plus a live search box for Same-Day Groups (`titaniumPicker`).
+- **Open Affected Student Timetables Directly (`js/app.js`, `style.css`):** Added a **«عرض الجدول» / «View»** button on every student row inside the Edit Impact modal (`showImpactModal`) that opens `openStudentModal` cleanly on top (`z-index: 1050`) so you can inspect exactly how each student's schedule changed.
+- **Direct Fairness Policy Control & Visible Refresh Buttons (`js/app.js`, `style.css`):** Added a compact Evaluation Fairness selector (`Standard` / `Progressive` / `Off`) and a prominent **«🔄 تحديث التقييم»** button directly in the Comparison Table header (synced with the Generate tab and auto-refreshing all compared schedules), plus Refresh buttons in Evaluation Details and Generated Solutions toolbars.
+
+## [3.4.0] — 2026-12-04 (Student Portal, Live Snapshot & Administrative UX Suite)
+
+### New Features
+- **Privacy-First Student Portal (`student.html`, `js/student_portal.js`, `js/portal_share.js`, `cloudflare/student_portal_worker.js`):**
+  - One-click **«🎓 رابط بوابة الطلاب»** button in both Comparison and Generated Solutions views.
+  - Generates a self-contained, `deflate-raw`-compressed direct link (`student.html#z=...`) requiring zero accounts and zero servers — with optional automatic short-link support (`?id=...`) via Cloudflare Workers + KV (`SITE_CONFIG.studentPortalWorkerUrl`) and seamless fallback.
+  - Students enter only their Student ID to view their personal timetable, study days before each exam, and Print/PDF button — zero student names, zero penalty scores, and zero administrative data.
+- **Live Snapshot During Search (`js/solver_client.js`, `js/app.js`):** Added `SolverClient.getLiveSnapshot()` and a live **«📸 إرسال أفضل جدول حالي للمقارنة»** button inside the progress panel to evaluate and inspect the current best timetable without stopping the background search.
+- **Comparison Evaluation Refresh (`index.html`, `js/app.js`):** Added a **«🔄 تحديث تقييم الجداول»** button to re-evaluate all compared schedules instantly after changing course difficulties, study targets, or evaluation settings.
+- **Manual Scheduling UX Polish (`js/app.js`):** Added instant course-name search, an **«إظهار المواد بدون تاريخ فقط»** filter checkbox, and date-picker memory (`lastManualEditDate`) so the calendar no longer resets to the first day on every course assignment.
+- **Edit Impact Analysis (`js/app.js`):** Moving/editing courses or swapping days now displays a compact impact banner showing how many students improved vs. worsened, with a modal listing before/after pressure deltas.
+- **Shared Students Inspection (`js/app.js`):** Conflict counts in both the Conflict Report and Evaluation Details are now clickable to display exact shared Student IDs (and names if enabled). Clicking one course pill and then another in any schedule table displays a compact intersection bar showing their shared students.
+- **Clean Search Speed Selector (`index.html`, `js/app.js`):** Replaced the raw worker-count number field with a clear dropdown (`Auto by device` / `Quiet 1` / `Balanced 2` / `Max 4`).
+
+## [3.3.1] — 2026-12-03 (Hotfix & UX Polish)
+
+### Critical Fixes
+- **Fixed `ReferenceError` in `Core.evaluateSchedule()` (`js/core.js`):** Properly declared `fairnessMode`, `studentWeights`, and `totalStudentWeight` locally inside `evaluateSchedule()`.
+- **Fixed Undated Courses Exclusion (`js/core.js`, `js/app.js`):** `defaultExamRequired()` no longer automatically excludes courses that lack an exam date in an imported registration file; only known non-written keywords (`مشروع تخرج`, `سمينار`, `seminar`, `graduation project`) default to non-written, while all other courses remain written exams by default.
+- **Fixed Parity Test #10 (`tests/parity_tests.js`):** Corrected API calls (`tc.params`, `prepareProblemPayload`, `assignToScheduleObj`, `all_student_cases`) and added regression assertions for strict calendar date validation, undated course retention, `stress_rank` tie-breaking, and `student_penalty` invariance.
+
+### Quality & UX Improvements
+- **User-Friendly Student Priority Search & Chips (`index.html`, `style.css`, `js/app.js`):** Added instant search by Student ID or Student Name with one-click `+ Add` buttons and removable student chips for both Seniority/Graduates and Special-Circumstance priority lists (with collapsible bulk-paste fallback).
+- **Strict Calendar Date Validation (`js/core.js`):** `isoToOrdinal()` now rejects invalid rollover dates such as `2027-02-31` and `2027-13-01`.
+- **Invariant Student Pressure & Consistent `stress_rank` (`js/core.js`):** Decoupled solver fairness bonus from `student_penalty` so student stress rankings remain invariant across fairness modes, and aligned `sameTier` with all 6 sort criteria.
+- **Adaptive `parallelWorkers` & Live `GQI` Consistency (`index.html`, `js/app.js`, `js/solver_client.js`):** Default worker count now adapts automatically to `navigator.hardwareConcurrency` (protecting older PCs), and live `GQI` shows `N/A` while Hard C3 violations are being repaired.
+- **Worker Header & Docs Sync:** Updated `solver_worker_node.js` header comment to `3.3.1` (100% literal parity with `solver_worker_code.js`), clarified the progressive fairness label, and updated `README.md` and `PROJECT_CONTEXT.md`.
+
+## [3.3.0] — 2026-12-03
+
+### New Features & Enhancements
+- **Student Stress Rank in Visual Timetable Modal (`js/core.js`, `js/app.js`):** Each student now receives a competition-based `stress_rank` (`#X` of `Y`) plus `more_pressured_count` / `more_pressured_pct`, displayed in a clear summary banner at the top of the student timetable modal.
+- **About Project Modal & Configurable Developer Profile (`js/site_config.js`, `js/about.js`, `index.html`):** Added an "About" (`ℹ️ عن المشروع`) modal documenting **Eng. Abdelhady Ibrahim Mahrous** (launch date: November 2026) and the project's lineage from **Eng. Abdullah Ibrahim Mahrous**'s *Automated AI Exam Scheduler* (Jan – Apr 2026) with a direct clickable link. Developer links (including future LinkedIn) are isolated in `js/site_config.js`.
+- **GQI Unavailable Status for Invalid Schedules (`js/app.js`):** When `valid === false` (conflicts, missing courses, or hard constraint violations), `GQI` now displays **"غير متاح (جدول غير صالح)" / "N/A (Invalid Schedule)"** while keeping `Objective Score` and all diagnostic metrics visible, with updated conservative relative index documentation.
+- **Advanced Student & Seniority Priority (`js/core.js`, `js/solver_client.js`, `js/solver_worker_node.js`, `js/app.js`):** Added private Advanced Settings supporting cohort/level priority (auto-detected from `student_levels` or pasted senior IDs at `2×` / `3×`) and special-circumstance student priority (`3×` / `10×` / `25×`) using integer weights (`Int32Array`-safe, zero performance impact, never shown in printed/student views).
+- **Fairness 2.0 — Optional Progressive Consecutive Penalty (`js/core.js`, `js/solver_client.js`, `js/solver_worker_node.js`):** Added an optional `progressive` fairness mode (`+100` for 2nd consecutive pair, `+300` for 3rd+) alongside the unchanged `standard` (`+40`) default, with full `W_max >= objective_score` upper-bound support.
+- **AI & Developer Handover Guide (`PROJECT_CONTEXT.md`) + Parity Test #10 (`tests/parity_tests.js`):** Added `PROJECT_CONTEXT.md` documenting architecture and locked design decisions, and extended the parity suite to 10 tests covering Fairness 2.0, weighted student priority parity, `W_max >= objective_score`, and `stress_rank`.
+
 ## [3.2.4] — 2026-12-01 (Final Verified Release)
 
 ### Mathematical Proof & Regression Fix for `W_max`
