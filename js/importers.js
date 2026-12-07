@@ -563,11 +563,24 @@
     }
   }
 
-  global.Importers = {
-    inspectUpload: inspectUpload,
-    parseRegistrations: parseRegistrations,
-    parseScheduleFile: parseScheduleFile,
-    exportScheduleXlsxLocal: exportScheduleXlsxLocal,
-    downloadRegistrationTemplate: downloadRegistrationTemplate
-  };
+  function exportRegistrationsXlsx(registrations, studentNames, studentLevels, courseCodes, isEn) {
+    var headers = isEn ? ['student_id', 'student_name', 'course_name', 'course_code', 'level'] : ['كود الطالب', 'اسم الطالب', 'المادة', 'كود المادة', 'المستوى'];
+    var rows = [];
+    Object.keys(registrations || {}).sort().forEach(function (sid) { var nm = (studentNames && studentNames[sid]) ? studentNames[sid] : '', lv = (studentLevels && studentLevels[sid]) ? studentLevels[sid] : ''; (registrations[sid] || []).slice().sort().forEach(function (c) { rows.push([sid, nm, c, (courseCodes && courseCodes[c]) ? courseCodes[c] : '', lv]); }); });
+    if (typeof global.XLSX !== 'undefined') { var ws = global.XLSX.utils.aoa_to_sheet([headers].concat(rows)); ws['!cols'] = [{ wch: 16 }, { wch: 28 }, { wch: 30 }, { wch: 14 }, { wch: 14 }]; var wb = global.XLSX.utils.book_new(); if (!isEn) wb.Workbook = { Views: [{ RTL: true }] }; global.XLSX.utils.book_append_sheet(wb, ws, isEn ? 'Registrations' : 'التسجيلات'); global.XLSX.writeFile(wb, 'registrations_updated.xlsx'); return 'xlsx'; }
+    var csv = [headers].concat(rows).map(function (r) { return r.map(function (c) { return '"' + String(c || '').replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })); a.download = 'registrations_updated.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a); return 'csv';
+  }
+  async function parseLevelsFile(file, fallbackLevel) {
+    var parsed = await rowsFromFile(file, null), rows = parsed.rows || [];
+    if (!rows.length) throw new Error(trImp('الملف فارغ ولا يحتوي على بيانات.', 'The file is empty.'));
+    var headerI = guessHeader(rows), hdrs = (rows[headerI] || []).map(norm), sTargets = new Set(ALIASES.student.map(norm)), lTargets = new Set(ALIASES.level.map(norm)), sCol = -1, lCol = -1;
+    for (var i = 0; i < hdrs.length; i++) { if (sCol < 0 && sTargets.has(hdrs[i])) sCol = i; if (lCol < 0 && lTargets.has(hdrs[i])) lCol = i; }
+    var startRow = headerI + 1; if (sCol < 0) { sCol = 0; startRow = 0; if (lCol < 0 && (rows[0] || []).length >= 2 && !fallbackLevel) lCol = 1; }
+    var out = {}, count = 0;
+    for (var r = startRow; r < rows.length; r++) { var row = rows[r] || [], sid = String(row[sCol] || '').trim(); if (!sid || sTargets.has(norm(sid))) continue; var lv = (lCol >= 0 && lCol < row.length) ? String(row[lCol] || '').trim() : String(fallbackLevel || '').trim(); if (!lv || lTargets.has(norm(lv))) continue; out[sid] = lv; count++; }
+    if (!count) throw new Error(trImp('لم يتم العثور على أكواد طلاب ومستويات صالحة داخل الملف.', 'No valid student IDs and levels found in the file.'));
+    return { levels: out, count: count };
+  }
+  global.Importers = { inspectUpload: inspectUpload, parseRegistrations: parseRegistrations, parseScheduleFile: parseScheduleFile, exportScheduleXlsxLocal: exportScheduleXlsxLocal, downloadRegistrationTemplate: downloadRegistrationTemplate, exportRegistrationsXlsx: exportRegistrationsXlsx, parseLevelsFile: parseLevelsFile };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2,13 +2,13 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>المُجدول | Smart Scheduler · 3.5.13</title><link rel="stylesheet" href="./style.css?v=3.5.13">
+<title>المُجدول | Smart Scheduler · 3.6.7</title><link rel="stylesheet" href="./style.css?v=3.6.7">
 </head>
 <body>
 <header>
   <div>
-    <small id="hdrKicker">EXAM TIMETABLING PLATFORM</small>
-    <h1><span id="hdrTitle">المُجدول</span> <span class="ver-pill">3.5.13</span></h1>
+    <small id="hdrKicker">منصة جدولة الامتحانات الجامعية</small>
+    <h1><span id="hdrTitle">المُجدول</span> <span class="ver-pill">3.6.7</span></h1>
     <p><span id="hdrSubtitle">منصة ذكية لتحليل وتقييم وإنشاء جداول الامتحانات الجامعية</span> · <span class="dev-credit-top" id="hdrCredit">إعداد وتطوير: م. عبدالهادي إبراهيم محروس</span></p>
   </div>
   <div class="header-actions">
@@ -20,10 +20,14 @@
     <button type="button" id="dhikrSoundBtn" class="btn-tut" title="تفعيل أو كتم صوت التنبيه">🔕 الصوت: صامت</button>
     <button type="button" id="startTutorialBtn" class="btn-tut">❓ دليل الاستخدام</button>
     <button type="button" id="aboutBtn" class="btn-tut" title="عن المنصة والمطوّر">ℹ️ عن المشروع</button>
-    <div class="status" id="status">يعمل في المتصفح · 3.5.13</div>
+    <div class="status" id="status">يعمل في المتصفح · 3.6.7</div>
   </div>
 </header>
 <main>
+  <div id="demoModeBanner" class="demo-banner hidden">
+    <span data-i18n="demo_banner_txt">✨ أنت تتصفح بيانات تجريبية واقعية (246 طالبًا · 52 مادة — جميع الأسماء والأكواد وهمية للتجربة فقط).</span>
+    <button type="button" id="exitDemoBtn" class="btn-subtle" style="padding:6px 12px;font-size:12.5px;" data-i18n="btn_exit_demo">🗑️ مسح والبدء ببياناتي الحقيقية</button>
+  </div>
   <nav>
     <button class="active" data-tab="data" data-i18n="tab_data">بيانات الطلاب والمواد</button>
     <button data-tab="conflicts" data-i18n="tab_conflicts">التعارضات والقيود</button>
@@ -34,7 +38,7 @@
 
   <section id="data" class="panel">
     <h2 data-i18n="data_h2">استيراد بيانات الطلاب من Excel</h2>
-    <p data-i18n="data_p">ارفع ملف التسجيلات (ابن الهيثم أو أي ملف Excel/CSV لأي كلية بنظام الساعات المعتمدة). تُعتبر جميع المواد امتحانية تحريرية افتراضيًا (عدا مشاريع التخرج والسمينار)، وإذا وُجدت مواد بلا تاريخ امتحان في الملف فسيُنبّهك النظام لمراجعتها يدويًا.</p>
+    <p data-i18n="data_p">ارفع ملف التسجيلات (ابن الهيثم أو أي ملف Excel/CSV لأي كلية بنظام الساعات المعتمدة). تُعتبر جميع المواد امتحانية تحريرية افتراضيًا، ويمكنك استبعاد أي مادة غير تحريرية يدويًا من جدول إعدادات المواد أدناه (ويُنبّهك النظام لأي مواد بلا تاريخ امتحان عند وجود عمود تواريخ).</p>
     <div class="grid">
       <label><span data-i18n="lbl_reg_file">ملف التسجيلات (XLS / XLSX / CSV)</span><input id="registrationsFile" type="file" accept=".xls,.xlsx,.xlsm,.csv"><small class="field-hint" data-i18n="hint_reg_file">ارفع ملف تسجيلات الطلاب (مثل تقرير ابن الهيثم) ليتم استخراج المواد والتعارضات تلقائيًا.</small></label>
       <label><span data-i18n="lbl_sheet">ورقة العمل (عند وجود أكثر من ورقة)</span><select id="sheetName"><option value="" data-i18n="opt_first_sheet">سيتم اختيار الورقة الأولى تلقائيًا</option></select><small class="field-hint" data-i18n="hint_sheet">إذا كان ملف الإكسيل يحتوي على أكثر من ورقة عمل، اختر الورقة التي بها التسجيلات.</small></label>
@@ -42,6 +46,7 @@
     <div class="btn-row">
       <button id="previewImport" data-i18n="btn_preview">فحص الملف ومعاينة الأعمدة</button>
       <button type="button" id="downloadTemplateBtn" data-i18n="btn_dl_template">📥 تنزيل قالب تسجيل جاهز (Excel)</button>
+      <span id="emptyDemoPromptWrap" class="empty-demo-inline"><span class="muted" data-i18n="lbl_or_try">أو</span> <button type="button" id="quickStartDemoTourBtn" class="link-text-btn" data-i18n="btn_quick_demo_tour">✨ ابدأ جولة تفاعلية ببيانات تجريبية</button></span>
     </div>
     <div id="importMapping" class="hidden">
       <h3 data-i18n="h3_confirm_cols">تأكيد الأعمدة</h3>
@@ -54,9 +59,13 @@
       </div>
     </div>
     <div id="importResult"></div>
+    <div id="studentManagerBar" class="sub-box hidden" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;">
+      <div><b data-i18n="sm_bar_title">👥 تسجيلات الطلاب والمستويات</b><div class="muted" data-i18n="sm_bar_sub">تعديل مواد طالب، إضافة تحويل متأخر، حذف طالب، تعيين المستويات جماعيًا، أو تصدير شيت التسجيلات المعدّل.</div></div>
+      <button type="button" id="openStudentManagerBtn" style="background:#0f766e;color:#fff;" data-i18n="btn_student_mgr">👥 إدارة تسجيلات الطلاب والمستويات</button>
+    </div>
     <div id="courseSettings" class="hidden">
       <div class="flex-between">
-        <h3 data-i18n="h3_course_settings">إعدادات المواد (تُحفظ تلقائيًا في المتصفح)</h3>
+        <h3 data-i18n="h3_course_settings">إعدادات المواد</h3>
         <div class="btn-row">
           <button type="button" id="exportSettingsBtn" data-i18n="btn_export_settings">💾 تصدير إعدادات المواد (JSON)</button>
           <button type="button" id="importSettingsBtn" data-i18n="btn_import_settings">📂 استيراد إعدادات محفوظة</button>
@@ -88,50 +97,46 @@
     <h2 data-i18n="conf_h2">تحليل التعارضات والقيود الإدارية</h2>
     <p data-i18n="conf_p">التعارضات الأصلية مستنتجة من تسجيلات الطلاب. يمكنك إضافة تعديلات يدوية أو إنشاء مجموعات نفس اليوم دون المساس بحقيقة التسجيلات الأصلية.</p>
 
-    <div class="sub-box">
-      <h3 data-i18n="h3_overrides">تعديلات يدوية على التعارضات</h3>
-      <div class="grid">
-        <label><span data-i18n="lbl_course_a">المادة الأولى</span><select id="ovCourseA"></select></label>
-        <label><span data-i18n="lbl_course_b">المادة الثانية</span><select id="ovCourseB"></select></label>
-        <label><span data-i18n="lbl_action">الإجراء</span>
-          <select id="ovAction">
-            <option value="add" data-i18n="opt_add_conf">إضافة تعارض يدوي</option>
-            <option value="remove" data-i18n="opt_rm_conf">إزالة تعارض مستنتج</option>
-          </select>
-        </label>
-        <label><span data-i18n="lbl_reason">السبب (اختياري)</span><input id="ovReason" type="text" placeholder="اختياري — مثال: طلب رئيس القسم"><small class="field-hint" data-i18n="hint_reason">يُحفظ في سجل التعديلات للتوثيق فقط ولا يوقف العمل إن تُرك فارغًا.</small></label>
+    <details class="gen-acc" id="accOverrides">
+      <summary class="gen-acc-sum"><span data-i18n="h3_overrides">تعديلات يدوية على التعارضات</span><span id="ovCountBadge" class="acc-live-badge">0</span></summary>
+      <div class="gen-acc-body">
+        <div class="grid">
+          <label><span data-i18n="lbl_course_a">المادة الأولى</span><select id="ovCourseA"></select></label>
+          <label><span data-i18n="lbl_course_b">المادة الثانية</span><select id="ovCourseB"></select></label>
+          <label><span data-i18n="lbl_action">الإجراء</span><select id="ovAction"><option value="add" data-i18n="opt_add_conf">إضافة تعارض يدوي</option><option value="remove" data-i18n="opt_rm_conf">إزالة تعارض مستنتج</option></select></label>
+          <label><span data-i18n="lbl_reason">السبب</span><input id="ovReason" type="text" placeholder="مثال: طلب رئيس القسم"><small class="field-hint" data-i18n="hint_reason">يُحفظ في سجل التعديلات للتوثيق فقط ولا يوقف العمل إن تُرك فارغًا.</small></label>
+        </div>
+        <button type="button" id="addOverrideBtn" data-i18n="btn_add_ov">إضافة التعديل اليدوي</button>
+        <div id="overrideList" class="chip-list"></div>
       </div>
-      <button type="button" id="addOverrideBtn" data-i18n="btn_add_ov">إضافة التعديل اليدوي</button>
-      <div id="overrideList" class="chip-list"></div>
-    </div>
+    </details>
 
-    <div class="sub-box">
-      <h3 data-i18n="h3_sameday">مجموعات نفس اليوم</h3>
-      <p class="muted" data-i18n="p_sameday">المواد داخل المجموعة تُجدول في نفس اليوم تمامًا. يجب ألا يوجد تعارض بين أي مادتين داخل نفس المجموعة.</p>
-      <div id="titaniumPicker" class="titanium-grid"></div>
-      <button type="button" id="addTitaniumBtn" data-i18n="btn_add_sameday">إنشاء مجموعة نفس اليوم</button>
-      <div id="titaniumList" class="chip-list"></div>
-    </div>
-
-    <div class="sub-box">
-      <h3 data-i18n="h3_date_constraints">قيود أيام مواد معينة (تثبيت يوم أو نطاق أيام) — اختياري</h3>
-      <p class="muted" data-i18n="p_date_constraints">يمكنك تثبيت مادة في يوم امتحان محدد، أو تقييدها ضمن نطاق تاريخي معين (مثل الأسبوع الأول أو النصف الأول من الامتحانات).</p>
-      <div class="grid">
-        <label><span data-i18n="lbl_dc_course">المادة</span><select id="dcCourse"></select></label>
-        <label><span data-i18n="lbl_dc_type">نوع القيد</span>
-          <select id="dcType">
-            <option value="pin" data-i18n="opt_dc_pin">تثبيت في يوم محدد</option>
-            <option value="range" data-i18n="opt_dc_range">نطاق أيام (من — إلى)</option>
-          </select>
-        </label>
-        <label id="dcPinWrap"><span data-i18n="lbl_dc_date">اليوم المحدد</span><input id="dcDate" type="date"></label>
-        <label id="dcMinWrap" class="hidden"><span data-i18n="lbl_dc_min">من تاريخ (اختياري)</span><input id="dcMinDate" type="date"></label>
-        <label id="dcMaxWrap" class="hidden"><span data-i18n="lbl_dc_max">إلى تاريخ (اختياري)</span><input id="dcMaxDate" type="date"></label>
+    <details class="gen-acc" id="accTitanium">
+      <summary class="gen-acc-sum"><span data-i18n="h3_sameday">مجموعات نفس اليوم</span><span id="titCountBadge" class="acc-live-badge">0</span></summary>
+      <div class="gen-acc-body">
+        <p class="muted" data-i18n="p_sameday">المواد داخل المجموعة تُجدول في نفس اليوم تمامًا. يجب ألا يوجد تعارض بين أي مادتين داخل نفس المجموعة.</p>
+        <div id="titaniumPicker" class="titanium-grid"></div>
+        <button type="button" id="addTitaniumBtn" data-i18n="btn_add_sameday">إنشاء مجموعة نفس اليوم</button>
+        <div id="titaniumList" class="chip-list"></div>
       </div>
-      <button type="button" id="addDateConstraintBtn" data-i18n="btn_add_dc">إضافة قيد اليوم</button>
-      <div id="dcErrorMsg" style="margin-top:6px;"></div>
-      <div id="dateConstraintList" class="chip-list"></div>
-    </div>
+    </details>
+
+    <details class="gen-acc" id="accDateConstraints">
+      <summary class="gen-acc-sum"><span data-i18n="h3_date_constraints">قيود أيام مواد معينة (تثبيت يوم أو نطاق أيام)</span><span id="dcCountBadge" class="acc-live-badge">0</span></summary>
+      <div class="gen-acc-body">
+        <p class="muted" data-i18n="p_date_constraints">يمكنك تثبيت مادة في يوم امتحان محدد، أو تقييدها ضمن نطاق تاريخي معين (مثل الأسبوع الأول أو النصف الأول من الامتحانات).</p>
+        <div class="grid">
+          <label><span data-i18n="lbl_dc_course">المادة</span><select id="dcCourse"></select></label>
+          <label><span data-i18n="lbl_dc_type">نوع القيد</span><select id="dcType"><option value="pin" data-i18n="opt_dc_pin">تثبيت في يوم محدد</option><option value="range" data-i18n="opt_dc_range">نطاق أيام (من — إلى)</option></select></label>
+          <label id="dcPinWrap"><span data-i18n="lbl_dc_date">اليوم المحدد</span><input id="dcDate" type="date"></label>
+          <label id="dcMinWrap" class="hidden"><span data-i18n="lbl_dc_min">من تاريخ (اختياري)</span><input id="dcMinDate" type="date"></label>
+          <label id="dcMaxWrap" class="hidden"><span data-i18n="lbl_dc_max">إلى تاريخ (اختياري)</span><input id="dcMaxDate" type="date"></label>
+        </div>
+        <button type="button" id="addDateConstraintBtn" data-i18n="btn_add_dc">إضافة قيد اليوم</button>
+        <div id="dcErrorMsg" style="margin-top:6px;"></div>
+        <div id="dateConstraintList" class="chip-list"></div>
+      </div>
+    </details>
 
     <button id="rebuildConflicts" data-i18n="btn_rebuild_conf">إعادة بناء التعارضات والتحقق من القيود</button>
     <div id="conflictReport"></div>
@@ -140,7 +145,7 @@
   <section id="evaluate" class="panel hidden">
     <h2 data-i18n="eval_h2">تقييم ومقارنة الجداول</h2>
     <p data-i18n="eval_p">ارفع جدولًا أو أكثر بصيغة Excel (.xlsx) الصادر من المنصة أو CSV، أو أرسل بدائل من تبويب «إنشاء جداول محسّنة» لمقارنتها رقميًا وبصريًا جنبًا إلى جنب.</p>
-    <div class="grid">
+    <div class="grid" id="evalUploadGrid">
       <label><span data-i18n="lbl_sched_name">اسم الجدول (للمقارنة)</span><input id="scheduleLabel" type="text" placeholder="مثال: الجدول المقترح أ"><small class="field-hint" data-i18n="hint_sched_name">اسم يميز هذا الجدول في جدول المقارنة البصرية والرقمية.</small></label>
       <label><span data-i18n="lbl_sched_csv">ملف الجدول (Excel / CSV)</span><input id="scheduleFile" type="file" accept=".csv,.xlsx,.xlsm,.xls"><small class="field-hint" data-i18n="hint_sched_csv">ارفع ملف Excel الصادر من المنصة أو ملف CSV يحتوي على عمودي المادة والتاريخ.</small></label>
     </div>
@@ -172,17 +177,22 @@
 
   <section id="calendar" class="panel hidden">
     <h2 data-i18n="cal_h2">إعداد التقويم</h2>
-    <p data-i18n="cal_p">اختر وضع تحديد فترة الامتحانات، وحدد أيام الإجازة الأسبوعية والإجازات الاستثنائية. يمكنك تحديد ما إذا كانت الإجازة الاستثنائية تُحسب كيوم مذاكرة أم لا (مثل أيام الأعياد).</p>
+    <p data-i18n="cal_p">اختر وضع تحديد فترة الامتحانات، وحدد أيام الإجازة الأسبوعية، ثم اضغط أو اسحب مباشرة على أيام التقويم التفاعلي لإضافة أو إزالة الإجازات الاستثنائية.</p>
 
-    <div class="mode-toggle">
-      <label class="mode-option"><input type="radio" name="calMode" value="auto" checked> <span><b data-i18n="cal_auto_b">نهاية تلقائية</b> — <span data-i18n="cal_auto_s">يحدد البرنامج أقصر فترة ممكنة مع أيام راحة مناسبة</span></span></label>
-      <label class="mode-option"><input type="radio" name="calMode" value="fixed"> <span><b data-i18n="cal_fixed_b">فترة ثابتة</b> — <span data-i18n="cal_fixed_s">الالتزام بتاريخ بداية ونهاية محددين</span></span></label>
+    <div class="mode-toggle" id="calModeToggle">
+      <label class="mode-option"><input type="radio" name="calMode" value="fixed" checked> <span><b data-i18n="cal_fixed_b">فترة ثابتة</b> — <span data-i18n="cal_fixed_s">الالتزام بتاريخ بداية ونهاية محددين</span></span></label>
+      <label class="mode-option"><input type="radio" name="calMode" value="auto"> <span><b data-i18n="cal_auto_b">نهاية تلقائية</b> — <span data-i18n="cal_auto_s">يحدد البرنامج أقصر فترة ممكنة مع أيام راحة مناسبة</span></span></label>
     </div>
 
-    <div class="grid">
+    <div class="grid" id="calDatesGrid">
       <label><span data-i18n="lbl_start_date">تاريخ البداية</span><input id="start" type="date"><small class="field-hint" data-i18n="hint_start_date">أول يوم مسموح فيه بعقد الامتحانات.</small></label>
-      <label id="endWrap" class="hidden"><span data-i18n="lbl_end_date">تاريخ النهاية</span><input id="end" type="date"><small class="field-hint" data-i18n="hint_end_date">آخر يوم مسموح فيه بعقد الامتحانات (في وضع الفترة الثابتة فقط).</small></label>
-      <label id="horizonWrap" class="adv-only"><span data-i18n="lbl_horizon">أقصى أفق بحث (أيام تقويمية)</span><input id="maxHorizon" type="number" min="5" max="180" value="60"><small class="field-hint" data-i18n="hint_horizon">أقصى عدد أيام يبحث خلالها البرنامج عن أقصر فترة ممكنة (وضع النهاية التلقائية).</small></label>
+      <label id="endWrap"><span data-i18n="lbl_end_date">تاريخ النهاية</span><input id="end" type="date"><small class="field-hint" data-i18n="hint_end_date">آخر يوم مسموح فيه بعقد الامتحانات (في وضع الفترة الثابتة فقط).</small></label>
+      <label id="extraSpanWrap" class="hidden">
+        <span><span data-i18n="lbl_extra_span">أيام إضافية للراحة (النهاية التلقائية)</span> <span class="metric-q" data-i18n-tip="tip_extra_span" data-tip="أيام تُضاف فوق أقصر فترة ممكنة لتفريد المواد وتقليل التتاليات (لا تُستخدم في الفترة الثابتة).">?</span></span>
+        <input id="extraSpanDays" type="number" min="0" max="30" value="3">
+        <small class="field-hint" data-i18n="hint_extra_span">أيام راحة إضافية فوق أقصر فترة ممكنة لتفريد المواد وتقليل التتاليات (في وضع النهاية التلقائية فقط).</small>
+      </label>
+      <label id="horizonWrap" class="adv-only hidden"><span data-i18n="lbl_horizon">أقصى أفق بحث (أيام تقويمية)</span><input id="maxHorizon" type="number" min="5" max="180" value="60"><small class="field-hint" data-i18n="hint_horizon">أقصى عدد أيام يبحث خلالها البرنامج عن أقصر فترة ممكنة (وضع النهاية التلقائية).</small></label>
     </div>
 
     <h3 data-i18n="h3_weekly_off">الإجازات الأسبوعية</h3>
@@ -196,15 +206,15 @@
       <label class="weekday-option"><input type="checkbox" value="4" checked> <span data-i18n="day_fri">الجمعة</span></label>
     </div>
 
-    <h3 data-i18n="h3_holidays">الإجازات الاستثنائية</h3>
-    <p data-i18n="p_holidays">اختر التاريخ وحدد هل يُحسب يوم مذاكرة للطلاب (مثل إجازة عارضة) أم لا يُحسب للمذاكرة (مثل العيد).</p>
-    <div class="holiday-add">
-      <input id="holidayDate" type="date">
-      <label class="inline-check"><input type="checkbox" id="holidayCountsStudy" checked> <span data-i18n="lbl_hol_study">تُحسب يوم مذاكرة</span></label>
-      <button type="button" id="addHoliday" data-i18n="btn_add_hol">إضافة الإجازة</button>
+    <h3 data-i18n="h3_holidays">الإجازات الاستثنائية والتقويم التفاعلي</h3>
+    <div id="calBrushBar" class="cal-brush-bar">
+      <span class="cal-brush-lbl" data-i18n="lbl_cal_brush">نوع الإجازة عند الضغط على أي يوم:</span>
+      <div class="cal-brush-toggle" role="group">
+        <button type="button" id="calBrushStudy" class="active" data-i18n="btn_brush_study">☀️ إجازة عادية (تُحسب مذاكرة)</button>
+        <button type="button" id="calBrushNonStudy" data-i18n="btn_brush_nonstudy">🎉 إجازة لا تُحسب مذاكرة (مثل العيد)</button>
+      </div>
     </div>
     <div id="holidayList" class="holiday-list"></div>
-    <button id="checkCalendar" data-i18n="btn_check_cal">عرض التقويم البصري والأيام المتاحة</button>
     <div id="calendarResult"></div>
   </section>
 
@@ -227,7 +237,7 @@
     </div>
 
     <!-- Quick-Run Essential Card -->
-    <div class="sub-box gen-quick-card">
+    <div class="sub-box gen-quick-card" id="genQuickCard">
       <div class="grid">
         <div class="gen-time-cell">
           <label id="timeLimitWrap" style="margin:0;">
@@ -238,10 +248,6 @@
             <input type="checkbox" id="unlimitedTime"> <b data-i18n="lbl_unlimited_short">بحث مفتوح (حتى أضغط إيقاف)</b>
           </label>
         </div>
-        <label id="extraSpanWrap" class="adv-only">
-          <span><span data-i18n="lbl_extra_span">أيام إضافية للراحة (النهاية التلقائية)</span> <span class="metric-q" data-i18n-tip="tip_extra_span" data-tip="أيام تُضاف فوق أقصر فترة ممكنة لتفريد المواد وتقليل التتاليات (لا تُستخدم في الفترة الثابتة).">?</span></span>
-          <input id="extraSpanDays" type="number" min="0" max="30" value="3">
-        </label>
         <label class="adv-only">
           <span><span data-i18n="lbl_max_cap">أقصى عدد طلاب في اليوم / الفترة</span> <span class="metric-q" data-i18n-tip="tip_max_cap" data-tip="يمنع تجاوز سعة القاعات المتاحة (يُحسب لكل فترة على حدة عند تفعيل نظام الفترتين). اتركه فارغًا لعدم التقييد.">?</span></span>
           <input id="maxStudentsPerDay" type="number" min="1" max="50000" placeholder="بدون حد — مثال: 220">
@@ -300,23 +306,31 @@
             </div>
           </div>
         </div>
-        <div style="margin-top:8px;">
-          <label class="inline-check" style="display:flex!important;">
+        <div id="twoPeriodSection" style="margin-top:10px;">
+          <label class="inline-check" style="display:inline-flex!important;">
             <input type="checkbox" id="twoPeriodMode"> <b data-i18n="lbl_two_period">نظام فترتين في اليوم (فترة أولى / فترة ثانية)</b>
-            <span class="metric-q" data-i18n-tip="tip_two_period" data-tip="يسمح بـ «سهل + سهل» في فترتين مختلفتين عند الضرورة فقط وبعقوبة عالية. يُعامل يوم الفترتين كمادة صعبة (3 أيام مذاكرة لـ سهل+سهل، و4 لـ سهل+متوسط).">?</span>
+            <span class="metric-q" data-i18n-tip="tip_two_period" data-tip="يسمح بامتحانين في نفس اليوم بفترتين مختلفتين عند الضرورة فقط. يُعامل يوم الفترتين كمادة صعبة (3 أيام مذاكرة لـ سهل+سهل، و4 لباقي الأزواج).">?</span>
           </label>
-          <div id="twoPeriodSubWrap" class="plateau-wrap hidden" style="margin-top:6px;flex-direction:column;align-items:flex-start;gap:8px;">
-            <label class="inline-check" style="display:inline-flex!important;">
-              <input type="checkbox" id="allowEasyMediumSameDay"> <span data-i18n="lbl_allow_easy_med">السماح أيضًا بـ «سهل + متوسط» في نفس اليوم بفترتين مختلفتين (بعقوبة أعلى)</span>
-            </label>
-            <label style="width:100%;max-width:560px;margin:0;">
-              <span data-i18n="lbl_tp_penalty">سياسة عقوبة الامتحانين في نفس اليوم</span>
-              <select id="twoPeriodPenaltyMode" style="margin-top:4px;">
-                <option value="emergency" selected data-i18n="opt_tp_emergency">مخرج طوارئ فقط (500 / 750 نقطة)</option>
-                <option value="balanced" data-i18n="opt_tp_balanced">موازنة عادلة (250 / 400 نقطة)</option>
-                <option value="flexible" data-i18n="opt_tp_flexible">مرن (100 / 150 نقطة)</option>
+          <div id="twoPeriodSubWrap" class="tp-sub-box hidden">
+            <div class="tp-field">
+              <label for="twoPeriodCap" class="tp-field-lbl"><span data-i18n="lbl_tp_cap">سقف الجمع في نفس اليوم (بفترتين مختلفتين)</span> <span class="metric-q" data-i18n-tip="tip_tp_cap" data-tip="يحدد أقصى مستوى صعوبة مسموح بجمعه لنفس الطالب في يوم واحد، مع سُلّم تفضيل صارم يبدأ بالأسهل دائمًا: سهل+سهل ← سهل+متوسط ← سهل+صعب ← متوسط+متوسط ← متوسط+صعب ← صعب+صعب.">?</span></label>
+              <select id="twoPeriodCap">
+                <option value="strict_ee" selected data-i18n="opt_tp_cap_ee">متشدد — سهل + سهل فقط</option>
+                <option value="strict_em" data-i18n="opt_tp_cap_em">متشدد+ — حتى سهل + متوسط</option>
+                <option value="flexible" data-i18n="opt_tp_cap_flex">مرن — حتى سهل+صعب ومتوسط+متوسط</option>
+                <option value="open" data-i18n="opt_tp_cap_open">مفتوح للضرورة القصوى — حتى صعب + صعب</option>
               </select>
-            </label>
+            </div>
+            <div class="tp-field">
+              <label for="twoPeriodPenaltyMode" class="tp-field-lbl"><span data-i18n="lbl_tp_penalty">سياسة توجيه المحرك للامتحانين في نفس اليوم</span> <span class="metric-q" data-i18n-tip="tip_tp_policy" data-tip="طوارئ (500/750): يتجنب الفترتين إلا للضرورة. متوازن (250/400): يوازن مع باقي الدفعة. مرن (100/150): أوسع. واقعي (مطابق للضرر الظاهر): يبحث بأقل نقاط ضرر ظاهرة تمامًا (+30/+45) دون عقوبة ردع إضافية.">?</span></label>
+              <select id="twoPeriodPenaltyMode">
+                <option value="emergency" selected data-i18n="opt_tp_emergency">مخرج طوارئ فقط (ردع داخلي عالٍ: 500 / 750)</option>
+                <option value="balanced" data-i18n="opt_tp_balanced">موازنة عادلة (ردع داخلي متوسط: 250 / 400)</option>
+                <option value="flexible" data-i18n="opt_tp_flexible">مرن (ردع داخلي خفيف: 100 / 150)</option>
+                <option value="realistic" data-i18n="opt_tp_realistic">واقعي — مطابق للضرر الظاهر (دون ردع إضافي)</option>
+              </select>
+            </div>
+            <div id="tpRealisticHint" class="tp-realistic-hint hidden" data-i18n="hint_tp_realistic">ℹ️ في هذا الوضع يبحث المحرك عن أقل نقاط ضرر ظاهرة تمامًا (+30/+45) دون عقوبة ردع إضافية؛ لذا قد يضع عددًا أكبر من الطلاب في امتحانين بنفس اليوم إذا وفّر ذلك أيام مذاكرة أفضل لباقي الدفعة.</div>
           </div>
         </div>
       </div>
@@ -506,26 +520,76 @@
   </div>
 </div>
 
-<!-- Interactive Guided Tutorial Overlay -->
-<div id="tutorialOverlay" class="tut-backdrop hidden">
-  <div class="tut-card">
-    <div class="flex-between">
-      <span id="tutStepBadge" class="badge badge-blue">خطوة 1 / 6</span>
-      <button type="button" id="tutCloseBtn">تخطي ×</button>
+<!-- Student Registrations & Levels Manager Modal -->
+<div id="studentManagerModal" class="modal-backdrop hidden">
+  <div class="modal-card modal-card-wide">
+    <div class="flex-between" style="margin-bottom:12px;">
+      <h3 id="studentManagerTitle" style="margin:0;">👥 إدارة تسجيلات الطلاب والمستويات</h3>
+      <button type="button" id="closeStudentManagerModal">إغلاق ×</button>
     </div>
-    <h3 id="tutTitle" style="margin:12px 0 8px;"></h3>
-    <p id="tutBody" style="line-height:1.9;color:#334155;"></p>
-    <div class="flex-between" style="margin-top:16px;">
-      <button type="button" id="tutPrevBtn">← السابق</button>
-      <div id="tutDots" class="tut-dots"></div>
-      <button type="button" id="tutNextBtn" style="background:#126c64;color:#fff;">التالي →</button>
+    <div id="studentManagerBody"></div>
+  </div>
+</div>
+
+<!-- Comprehensive Damage Assessment Manual Modal -->
+<div id="damageManualModal" class="modal-backdrop hidden">
+  <div class="modal-card modal-card-wide">
+    <div class="flex-between" style="margin-bottom:12px;">
+      <h3 id="damageManualTitle" style="margin:0;">📐 دليل حساب نقاط الضرر</h3>
+      <button type="button" id="closeDamageManualModal">إغلاق ×</button>
+    </div>
+    <div id="damageManualBody"></div>
+  </div>
+</div>
+
+<!-- In-Page Search Completion Toast -->
+<div id="searchDoneToast" class="search-done-toast hidden" role="status" aria-live="polite">
+  <div class="sdt-head">
+    <span id="searchDoneToastTitle">✅ انتهى البحث</span>
+    <button type="button" id="searchDoneToastClose" class="dhikr-close" title="إغلاق">×</button>
+  </div>
+  <div id="searchDoneToastBody" class="sdt-body"></div>
+</div>
+
+<!-- Compact Interactive Tutorial Hub Modal -->
+<div id="tutHubModal" class="modal-backdrop hidden">
+  <div class="modal-card" style="max-width:680px;">
+    <div class="flex-between" style="margin-bottom:10px;">
+      <h3 id="tutHubTitle" style="margin:0;">🎓 دليل الاستخدام والجولات التفاعلية</h3>
+      <button type="button" id="closeTutHubModal">إغلاق ×</button>
+    </div>
+    <div id="tutHubBody"></div>
+  </div>
+</div>
+
+<!-- Interactive Spotlight Guided Tutorial (Coachmark Card) -->
+<div id="tutOverlay" class="tut-spotlight-card hidden" role="dialog" aria-label="دليل الاستخدام التفاعلي">
+  <div class="flex-between" style="margin-bottom:6px;gap:6px;">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <span id="tutStepBadge" class="badge badge-blue">خطوة 1 / 10</span>
+      <span id="tutTourName" class="muted" style="font-size:12px;font-weight:700;"></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:4px;">
+      <button type="button" id="tutBackToHub" class="btn-subtle" style="padding:3px 9px;min-height:auto;font-size:12px;">📚 الجولات</button>
+      <button type="button" id="tutClose" style="background:transparent;color:#64748b;padding:3px 7px;min-height:auto;font-size:12.5px;">إغلاق ×</button>
+    </div>
+  </div>
+  <h3 id="tutTitle" style="margin:4px 0 6px;font-size:16px;"></h3>
+  <p id="tutBody" style="line-height:1.72;margin:0 0 8px;font-size:13.5px;"></p>
+  <div id="tutTryTip" class="tut-try-tip hidden"></div>
+  <div id="tutActionArea" class="tut-action-area hidden"></div>
+  <div class="flex-between" style="margin-top:12px;">
+    <div id="tutDots" class="tut-dots"></div>
+    <div class="btn-row" style="gap:6px;">
+      <button type="button" id="tutPrev" class="btn-subtle" style="padding:7px 12px;font-size:13px;">← السابق</button>
+      <button type="button" id="tutNext" style="background:#126c64;color:#fff;padding:7px 14px;font-size:13px;">التالي →</button>
     </div>
   </div>
 </div>
 
 <footer>
   <div class="footer-dhikr" id="footerDhikr" title="اضغط لتغيير الذكر">✨ اللهم صلِّ وسلم وبارك على نبينا محمد ﷺ</div>
-  <div class="footer-credit" id="footerCredit">إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 3.5.13)</div>
+  <div class="footer-credit" id="footerCredit">إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 3.6.7)</div>
 </footer>
 
 <!-- Gentle Floating Dhikr Toast -->
@@ -540,13 +604,15 @@
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="./js/core.js?v=3.5.13"></script>
-<script src="./js/importers.js?v=3.5.13"></script>
-<script src="./js/solver_worker_code.js?v=3.5.13"></script>
-<script src="./js/solver_client.js?v=3.5.13"></script>
-<script src="./js/site_config.js?v=3.5.13"></script>
-<script src="./js/about.js?v=3.5.13"></script>
-<script src="./js/portal_share.js?v=3.5.13"></script>
-<script src="./js/app.js?v=3.5.13"></script>
+<script src="./js/core.js?v=3.6.7"></script>
+<script src="./js/importers.js?v=3.6.7"></script>
+<script src="./js/solver_worker_code.js?v=3.6.7"></script>
+<script src="./js/solver_client.js?v=3.6.7"></script>
+<script src="./js/site_config.js?v=3.6.7"></script>
+<script src="./js/about.js?v=3.6.7"></script>
+<script src="./js/portal_share.js?v=3.6.7"></script>
+<script src="./js/demo_data.js?v=3.6.7"></script>
+<script src="./js/tutorial.js?v=3.6.7"></script>
+<script src="./js/app.js?v=3.6.7"></script>
 </body>
 </html>

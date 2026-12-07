@@ -1,4 +1,4 @@
-// Smart Scheduler 3.5.13 — Deterministic Benchmark Data Generator
+// Smart Scheduler 3.6.7 — Deterministic Benchmark Data Generator
 // Generates all 8 standard benchmark scenarios using seeded mulberry32 PRNG.
 'use strict';
 

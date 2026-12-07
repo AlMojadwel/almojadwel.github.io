@@ -134,7 +134,8 @@
     var courseDateConstraints = Array.isArray(params.course_date_constraints) ? params.course_date_constraints : [];
     var twoPeriodMode = !!params.two_period_mode;
     var allowEasyMediumSameDay = !!(twoPeriodMode && params.allow_easy_medium_same_day);
-    var twoPeriodPenaltyMode = (params.two_period_penalty_mode === 'balanced' || params.two_period_penalty_mode === 'flexible') ? params.two_period_penalty_mode : 'emergency';
+    var twoPeriodCap = Core.normalizeTwoPeriodCap(params.two_period_cap, allowEasyMediumSameDay);
+    var twoPeriodPenaltyMode = Core.normalizeTwoPeriodPenaltyMode(params.two_period_penalty_mode);
     var slotsPerDay = twoPeriodMode ? 2 : 1;
     var timeLimitSec = (params.time_limit_seconds === null || params.time_limit_seconds === undefined || params.time_limit_seconds <= 0)
       ? null : Math.max(1, Number(params.time_limit_seconds));
@@ -297,7 +298,7 @@
             adjList[e1].push(e0);
           }
           if (twoPeriodMode && !sameDayEdgeSet.has(k)) {
-            var pol = Core.sameDayPairPolicy(difficulties[a], difficulties[b], allowEasyMediumSameDay, twoPeriodPenaltyMode);
+            var pol = Core.sameDayPairPolicy(difficulties[a], difficulties[b], twoPeriodCap, twoPeriodPenaltyMode);
             if (!pol.allowed) {
               sameDayEdgeSet.add(k);
               sameDayEdges.push([e0, e1]);
@@ -357,7 +358,7 @@
             rec[9 + gGap] += Core.pairGapPenalty(gGap, tRev) * sW;
           }
           if (twoPeriodMode) {
-            var sdPol = Core.sameDayPairPolicy(difficulties[c1], difficulties[c2], allowEasyMediumSameDay, twoPeriodPenaltyMode);
+            var sdPol = Core.sameDayPairPolicy(difficulties[c1], difficulties[c2], twoPeriodCap, twoPeriodPenaltyMode);
             if (sdPol.allowed) rec[16] += sdPol.penalty * sW;
           }
         }
@@ -582,7 +583,7 @@
       }
     }
 
-    var worstInfo = Core.computeWorstPossiblePenalty(registrations, difficulties, examRequired, targets, cTargets, { consecutive3Mode: c3Mode, fairnessMultiConsec: fairness, fairnessMode: fairnessMode, studentWeights: studentWeights, twoPeriodMode: twoPeriodMode, allowEasyMediumSameDay: allowEasyMediumSameDay, twoPeriodPenaltyMode: twoPeriodPenaltyMode });
+    var worstInfo = Core.computeWorstPossiblePenalty(registrations, difficulties, examRequired, targets, cTargets, { consecutive3Mode: c3Mode, fairnessMultiConsec: fairness, fairnessMode: fairnessMode, studentWeights: studentWeights, twoPeriodMode: twoPeriodMode, twoPeriodCap: twoPeriodCap, allowEasyMediumSameDay: allowEasyMediumSameDay, twoPeriodPenaltyMode: twoPeriodPenaltyMode, useVisibleScale: false });
 
     return {
       earlyResult: null,
@@ -597,6 +598,7 @@
         activeSlots: activeSlots,
         twoPeriodMode: twoPeriodMode,
         allowEasyMediumSameDay: allowEasyMediumSameDay,
+        twoPeriodCap: twoPeriodCap,
         twoPeriodPenaltyMode: twoPeriodPenaltyMode,
         groups: groups,
         groupStudentCount: groupStudentCount,
@@ -858,6 +860,7 @@
           courseDateConstraints: meta.courseDateConstraints,
           twoPeriodMode: meta.twoPeriodMode,
           allowEasyMediumSameDay: meta.allowEasyMediumSameDay,
+          twoPeriodCap: meta.twoPeriodCap,
           twoPeriodPenaltyMode: meta.twoPeriodPenaltyMode
         };
 

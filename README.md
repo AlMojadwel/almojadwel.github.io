@@ -1,8 +1,8 @@
-# المُجدول | Smart Scheduler (v3.5.13 — Static Browser Edition)
+# المُجدول | Smart Scheduler (v3.6.7 — Static Browser Edition)
 
 منصة ذكية لتحليل وتقييم وإنشاء جداول الامتحانات الجامعية — تعمل **بالكامل داخل المتصفح** (بدون سيرفر، بدون تثبيت Python) عبر Web Workers، مع تطابق رياضي كامل بين محرك البحث وشاشة التقييم.
 
-## أبرز مزايا الإصدار 3.5.13
+## أبرز مزايا الإصدار 3.6.7
 - **تطابق التقييم 100% (Evaluation Parity):** دالة الهدف داخل المحرك مطابقة تمامًا لـ `Core.evaluateSchedule()` عبر جميع الخيارات (`hard/soft/off`، عدالة التوزيع، مجموعات نفس اليوم `Titanium Links`، التعديلات اليدوية، والإجازات غير المحتسبة للمذاكرة).
 - **نموذج حالات دقيق (State Model):** فصل واضح بين حالة الجدول (`OPTIMAL_OBJECTIVE`, `FEASIBLE`, `FEASIBLE_WITH_HARD_VIOLATION`, `UNKNOWN`, `INFEASIBLE`)، وحالة الفترة (`FIXED_RANGE`, `HEURISTIC_MIN_SPAN`, `PROVEN_MIN_SPAN`)، وسبب التوقف.
 - **إنتاج 1 إلى 4 جداول بديلة فعلية:** بحث متعدد البذور مع قياس التشابه ومنع التكرار.
@@ -17,6 +17,7 @@
 ## تشغيل الاختبارات والـ Benchmark محليًا (Node.js)
 ```bash
 node tests/parity_tests.js
+node tests/importer_tests.js
 node benchmarks/run_bench.js --seconds 10
 ```
 

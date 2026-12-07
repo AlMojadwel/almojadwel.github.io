@@ -1,4 +1,4 @@
-// Smart Scheduler 3.5.13 — Automated Importer Tests (Node.js)
+// Smart Scheduler 3.6.7 — Automated Importer Tests (Node.js)
 // Run with: node tests/importer_tests.js
 
 const assert = require('assert');
@@ -78,7 +78,7 @@ async function run() {
     console.log('✓ Test 3 passed: Two-period schedule CSV import');
   }
 
-  // Test 4: Dateless courses in a dated sheet remain exam-required by default (only Graduation Project/Seminar excluded)
+  // Test 4: All courses (including dateless courses) remain exam-required by default (no hardcoded keyword exclusions)
   {
     const csv = [
       'كود الطالب,اسم المادة,تاريخ الامتحان',
@@ -93,10 +93,21 @@ async function run() {
     const res = await Importers.parseRegistrations(file, info.suggested_mapping, info.header_row, info.selected_sheet);
     assert.strictEqual(res.default_exam_required['هندسة الموائع'], true, 'Dateless regular course must stay exam-required by default');
     assert.strictEqual(res.default_exam_required['رياضيات 2'], true, 'Dated course must be exam-required');
-    assert.strictEqual(res.default_exam_required['مشروع التخرج'], false, 'Graduation project should default to non-written');
+    assert.strictEqual(res.default_exam_required['مشروع التخرج'], true, 'All courses default to written exam without hardcoded exclusions');
     assert(res.courses_without_dates.includes('هندسة الموائع'), 'Dateless course should be flagged for admin review');
     passed++;
     console.log('✓ Test 4 passed: Dateless courses stay exam-required by default & flagged for review');
+  }
+
+  // Test 5: Standalone levels CSV import (parseLevelsFile)
+  {
+    const lvlCsv = ['كود الطالب,المستوى', '20260001,الأول', '20260002,الرابع'].join('\n');
+    const lRes = await Importers.parseLevelsFile(makeMockFile('levels.csv', lvlCsv));
+    assert.strictEqual(lRes.count, 2, 'Expected 2 student levels');
+    assert.strictEqual(lRes.levels['20260001'], 'الأول');
+    assert.strictEqual(lRes.levels['20260002'], 'الرابع');
+    passed++;
+    console.log('✓ Test 5 passed: Standalone levels CSV import (parseLevelsFile)');
   }
 
   console.log('\nALL ' + passed + ' / ' + passed + ' IMPORTER TESTS PASSED!');

@@ -4,11 +4,11 @@
 
 ## 1. Project Identity & Lineage
 - **Name:** Smart Scheduler (المُجدول)
-- **Current Version:** `3.5.13` (Updated: December 2026)
+- **Current Version:** `3.6.7` (Updated: December 2026)
 - **Developer:** Eng. Abdelhady Ibrahim Mahrous (`https://github.com/engabdelhadymahrous`)
 - **Origin / Lineage:** Evolution and full web expansion of **Automated AI Exam Scheduler** (Jan – Apr 2026) engineered by **Eng. Abdullah Ibrahim Mahrous** (`https://abdullah-schedular-project.netlify.app/`), which pioneered Python-based CSP backtracking + max-clique heuristics and a multi-threaded Tkinter 2D conflict matrix GUI.
 - **Deployment Target:** 100% static client-side web app hosted on **GitHub Pages** (zero backend, zero database, zero server costs, compatible with older college PCs; SheetJS is loaded via jsDelivr CDN). Optional lightweight Cloudflare Worker (`cloudflare/student_portal_worker.js`) enables short Student Portal share URLs.
-- **Privacy Guarantee:** All student registrations, names, IDs, and schedules remain strictly local inside the user's browser (`localStorage` with 14-day TTL measured from last save `savedAt`). No student data is ever transmitted to external servers or AI APIs. Student Portal links are single-cohort share links containing student IDs and their exam dates only (no student names, no penalty scores); anyone with the link can look up any student ID in that cohort. If the optional Cloudflare Worker (`cloudflare/student_portal_worker.js`) is configured, the compressed cohort payload is stored in Cloudflare KV for 90 days.
+- **Privacy Guarantee:** All student registrations, names, IDs, and schedules remain strictly local inside the user's browser (`localStorage` with 14-day TTL measured from last save `savedAt`). During scheduling and evaluation, all student registrations and names remain strictly local in the browser (`localStorage`). Only when an admin explicitly generates a Student Portal short link (with `studentPortalWorkerUrl` configured in `js/site_config.js`) is the anonymized ID-to-dates cohort payload (zero student names, zero scores) uploaded to Cloudflare KV for 90 days. Student Portal links are single-cohort share links containing student IDs and their exam dates only (no student names, no penalty scores); anyone with the link can look up any student ID in that cohort. If the optional Cloudflare Worker (`cloudflare/student_portal_worker.js`) is configured, the compressed cohort payload is stored in Cloudflare KV for 90 days.
 
 ---
 
@@ -19,6 +19,8 @@
 | `student.html` | Standalone bilingual mobile-first Student Portal page (responsive exam cards on mobile + table on desktop/print, ID-only lookup with auto-remember, Copy-as-Text, serene Dhikr & Tasbih card, dark mode). |
 | `style.css` | Light/dark themes, responsive grids, print layout, modals (layered `#studentModal` at `z-index: 1050`), compact metric cards, clickable consecutive pills, before/after diff banner. |
 | `js/site_config.js` | Deployment & developer config (`developerLinkedIn`, `portalShortenerUrl` for Cloudflare Worker short links). |
+| `js/demo_data.js` | Fully anonymized realistic demo dataset (246 synthetic students `20260001..20260246`, 52 courses, pre-set difficulties) for instant sandbox evaluation without uploading real files. |
+| `js/tutorial.js` | Compact Interactive Tutorial Center (10-step Full Tour + 6 per-feature mini-tours including Evaluate/Compare & Manual Schedule Builder, teaching `#modeToggleBtn` without force-switching Simple/Advanced mode). |
 | `js/about.js` | Standalone bilingual "About" modal module (reads `window.SITE_CONFIG`). |
 | `js/portal_share.js` | Generates compressed/shortened Student Portal share links (anonymized IDs + dates only) and preview modal. |
 | `js/student_portal.js` | Client-side decoder & resilient loader for `student.html` (auto-normalizes Worker URL, sanitizes `?id=`, 3-attempt retry with `cache: no-store` for KV propagation, mobile cards, Copy-as-Text, synced Dhikr widget). |
@@ -63,8 +65,19 @@
 
 ---
 
+8. **Decoupled Two-Period Steering vs. Exact Visible Penalty (`v3.6.0` – `v3.6.7`):**
+   - Two-period deterrence weights remain strictly internal (`internal_objective_score` / `weighted_objective_score`, 100% parity with `solver_worker_node.js`).
+   - Displayed `objective_score` and `GQI` (`W_max` with `useVisibleScale: true`) use unified visible pressure (`30/45/65/80/110/150` + separate `doubleDayCombTarget`), guaranteeing 100% exact equality in `Realistic` mode.
+   - `perStudent` exposes `student_objective_share` (sums to `objective_score` across all fairness policies, used in Edit Impact) alongside invariant `student_penalty` (`stress_rank`).
+   - `defaultExamRequired()` defaults 100% of courses to written exams with zero hardcoded department keywords.
+9. **Interactive Tutorial Center, Calendar & UI Refinements (`v3.6.0` – `v3.6.7`):**
+   - `cloudflare/student_portal_worker.js` supports `/update` via private `editToken` in KV metadata; single-period schedules strip `|1` automatically; `student.html` includes 10s-fade Dhikr bar + About footer + unified lang/theme keys + copy fallback.
+   - Calendar defaults to **Fixed Date Range** (first option), houses **Extra Rest Days** (`#extraSpanWrap` with tooltip & field-hint) right inside Auto End Date mode, auto-renders the visual calendar live, and uses a mobile-friendly 2-way holiday brush toggle.
+   - `js/tutorial.js` provides a clean, uncluttered Tour Hub (1 hero Full Tour + 6 slim rows with `📍 Current Tab` indicator), smart top-aligned scrolling on tall sections, safe `z-index: 20` highlight layering, and teaches `#modeToggleBtn` without ever force-switching the user's Simple/Advanced mode.
+   - Student Manager offers symmetric Undo/Redo + Save/Cancel on both tabs, dynamic `<select>` levels (`4..7+`), Delete Entire Level, Restore Original Uploaded File, Duplicate ID guard, and Export draft guard.
+
 ## 4. Verification Checklist for Any Future Release
-1. Validate JS syntax/structure across all **15** `.js` files (including `js/site_config.js`, `js/about.js`, `js/portal_share.js`, `js/student_portal.js`, `cloudflare/student_portal_worker.js`) and CSS brace balance in `style.css`.
+1. Validate JS syntax/structure across all **18** `.js` files (including `js/site_config.js`, `js/about.js`, `js/portal_share.js`, `js/student_portal.js`, `cloudflare/student_portal_worker.js`) and CSS brace balance in `style.css`.
 2. Verify `JSON.parse(SOLVER_WORKER_SOURCE) === solver_worker_node.js` (100% literal parity).
 3. Verify 100% i18n coverage (`data-i18n` in `index.html` vs `I18N_EN`, and `data-i18n-tip` vs `I18N_EN_TIPS`), zero duplicate DOM IDs in `index.html` & `student.html`, and unified `?v=` cache-busting tags.
 4. Run `node tests/parity_tests.js` (when Node.js is available) and confirm all **10 / 10** tests pass with 0 mismatches.

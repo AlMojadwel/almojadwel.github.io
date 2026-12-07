@@ -1,4 +1,4 @@
-// Smart Scheduler 3.5.13 — Automated Correctness, Parity & Boundary Test Suite (Node.js)
+// Smart Scheduler 3.6.7 — Automated Correctness, Parity & Boundary Test Suite (Node.js)
 // Usage: node tests/parity_tests.js
 'use strict';
 
@@ -213,7 +213,7 @@ test('Global Quality Index is bounded in [0, 100] and W_max >= actual objective'
 
 // 8. Two-Period Mode Parity (Easy+Easy, Easy+Medium, Hard forbidden, Combined 3d/4d prep target)
 test('Two-Period Mode Parity between Worker, evaluatePayloadAssign, and Core', function () {
-  const policies = ['emergency', 'balanced', 'flexible'];
+  const policies = ['emergency', 'balanced', 'flexible', 'realistic'];
   for (let pIdx = 0; pIdx < policies.length; pIdx++) {
     const tc = generateCase({
       name: 'twop_' + policies[pIdx],
@@ -256,7 +256,9 @@ test('Two-Period Mode Parity between Worker, evaluatePayloadAssign, and Core', f
       }
     );
     assert.strictEqual(ev.conflict_pair_count, 0, 'Core must report 0 conflicts for feasible two-period schedule');
-    assert.strictEqual(wEval.objective, ev.objective_score, 'Two-period Worker vs Core objective mismatch (' + policies[pIdx] + ')');
+    assert.strictEqual(wEval.objective, ev.weighted_objective_score, 'Two-period Worker vs Core weighted objective mismatch (' + policies[pIdx] + ')');
+    if (policies[pIdx] === 'realistic') assert.strictEqual(ev.objective_score, ev.internal_objective_score, 'Realistic mode must match visible objective 100%');
+    else assert(ev.objective_score <= ev.internal_objective_score, 'Visible objective must not be inflated by steering penalties');
     assert(ev.worst_possible_penalty >= ev.objective_score, 'Two-period W_max must be >= actual objective (' + policies[pIdx] + ')');
     assert(ev.global_quality_index >= 0 && ev.global_quality_index <= 100, 'Two-period GQI must be in [0, 100]');
   }
@@ -266,7 +268,22 @@ test('Two-Period Mode Parity between Worker, evaluatePayloadAssign, and Core', f
   assert.strictEqual(Core.sameDayPairPolicy('easy', 'easy', false, 'flexible').penalty, 100);
   assert.strictEqual(Core.sameDayPairPolicy('easy', 'medium', false, 'emergency').allowed, false);
   assert.strictEqual(Core.sameDayPairPolicy('easy', 'medium', true, 'balanced').penalty, 400);
-  assert.strictEqual(Core.sameDayPairPolicy('hard', 'easy', true, 'flexible').allowed, false);
+  assert.strictEqual(Core.sameDayPairPolicy('hard', 'easy', 'strict_em', 'flexible').allowed, false);
+  assert.strictEqual(Core.sameDayPairPolicy('hard', 'easy', 'flexible', 'emergency').allowed, true);
+  assert.strictEqual(Core.sameDayPairPolicy('hard', 'hard', 'open', 'emergency').allowed, true);
+  assert.strictEqual(Core.sameDayPairPolicy('easy', 'easy', 'strict_ee', 'realistic').penalty, 30);
+  assert.strictEqual(Core.sameDayPairPolicy('easy', 'medium', 'strict_em', 'realistic').penalty, 45);
+  const rEv = Core.evaluateSchedule({ A: '2027-01-01|1', B: '2027-01-02|1', C: '2027-01-02|2' }, { S1: ['A', 'B', 'C'] }, { A: 'easy', B: 'easy', C: 'easy' }, {}, [], null, null, null, { twoPeriodMode: true, twoPeriodCap: 'strict_ee', twoPeriodPenaltyMode: 'realistic' });
+  assert.strictEqual(rEv.objective_score, rEv.internal_objective_score, 'Realistic must equal visible objective even with 0-day prep shortfall');
+  const ladderPairs = [['easy','easy'],['easy','medium'],['easy','hard'],['medium','medium'],['medium','hard'],['hard','hard']];
+  ['emergency','balanced','flexible','realistic'].forEach(function (pm) {
+    for (let li = 1; li < ladderPairs.length; li++) {
+      const prevP = Core.sameDayPairPolicy(ladderPairs[li-1][0], ladderPairs[li-1][1], 'open', pm);
+      const curP = Core.sameDayPairPolicy(ladderPairs[li][0], ladderPairs[li][1], 'open', pm);
+      assert(prevP.penalty < curP.penalty, 'Ladder steering violation for ' + pm);
+      assert(prevP.pressure < curP.pressure, 'Ladder visible pressure violation');
+    }
+  });
 });
 
 
@@ -302,7 +319,7 @@ test('W_max >= objective_score & GQI in [0, 100] (Counterexample + 1P/2P Stress 
   // Randomized stress matrix across 1P & 2P, policies, allowEM, custom targets, C3 modes, fairness
   const rng = WorkerNode.mulberry32(3242026);
   const diffVals = ['easy', 'medium', 'hard'];
-  const policies = ['emergency', 'balanced', 'flexible'];
+  const policies = ['emergency', 'balanced', 'flexible', 'realistic'];
   const c3Modes = ['hard', 'soft', 'off'];
   for (let t = 0; t < 80; t++) {
     const twoP = (t % 4 !== 0);
@@ -433,8 +450,8 @@ test('Fairness 2.0 (Progressive), Student Priority Weights parity, W_max >= obje
   const reqCheck = Core.defaultExamRequired(['PDEn 015', 'BSCn 014', 'مشروع تخرج', 'Seminar 1'], ['PDEn 015', 'BSCn 014']);
   assert.strictEqual(reqCheck['PDEn 015'], true, 'Undated course PDEn 015 must default to written exam');
   assert.strictEqual(reqCheck['BSCn 014'], true, 'Undated course BSCn 014 must default to written exam');
-  assert.strictEqual(reqCheck['مشروع تخرج'], false, 'Graduation project keyword must default to non-written');
-  assert.strictEqual(reqCheck['Seminar 1'], false, 'Seminar keyword must default to non-written');
+  assert.strictEqual(reqCheck['مشروع تخرج'], true, 'All courses must default to written exam without hardcoded keyword exclusions');
+  assert.strictEqual(reqCheck['Seminar 1'], true, 'All courses must default to written exam without hardcoded keyword exclusions');
 
   // 10d. Verify stress_rank consistency (different exam counts with 0 pressure get distinct ranks)
   //      and student_penalty invariance across standard vs progressive fairness modes
@@ -453,6 +470,8 @@ test('Fairness 2.0 (Progressive), Student Priority Weights parity, W_max >= obje
   assert.strictEqual(evStd.all_student_cases[0].student_penalty, evPrg.all_student_cases[0].student_penalty,
     'Actual student_penalty must remain invariant across standard vs progressive fairness modes');
   assert(evPrg.objective_score > evStd.objective_score, 'Progressive objective must be higher than standard for 2 consecutive pairs');
+  assert.strictEqual(evStd.all_student_cases[0].student_objective_share, evStd.objective_score, 'student_objective_share must sum to objective_score in standard');
+  assert.strictEqual(evPrg.all_student_cases[0].student_objective_share, evPrg.objective_score, 'student_objective_share must sum to objective_score in progressive');
 });
 
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed.');

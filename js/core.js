@@ -79,19 +79,7 @@
 
   function defaultExamRequired(courses, coursesWithoutDates) {
     var out = {};
-    (courses || []).forEach(function (c) {
-      var s = String(c);
-      var low = s.toLowerCase();
-      var isNonWrittenKeyword = (
-        low.indexOf('مشروع تخرج') >= 0 ||
-        low.indexOf('مشروع التخرج') >= 0 ||
-        low.indexOf('سمينار') >= 0 ||
-        low.indexOf('سيمنار') >= 0 ||
-        low.indexOf('seminar') >= 0 ||
-        low.indexOf('graduation project') >= 0
-      );
-      out[s] = !isNonWrittenKeyword;
-    });
+    (courses || []).forEach(function (c) { out[String(c)] = true; });
     return out;
   }
 
@@ -146,70 +134,48 @@
     return Math.min(100, n);
   }
 
+  function normalizeTwoPeriodCap(cap, allowEasyMedium) { if (cap === 'open' || cap === 'flexible' || cap === 'strict_em' || cap === 'strict_ee') return cap; return allowEasyMedium ? 'strict_em' : 'strict_ee'; }
+  function normalizeTwoPeriodPenaltyMode(pm) { if (pm === 'balanced' || pm === 'flexible' || pm === 'realistic') return pm; return 'emergency'; }
   function computeWorstPossiblePenalty(registrations, difficulties, examRequired, difficultyTargets, courseTargets, options) {
-    difficulties = difficulties || {};
-    examRequired = examRequired || {};
-    options = options || {};
+    difficulties = difficulties || {}; examRequired = examRequired || {}; options = options || {};
     var c3Mode = options.consecutive3Mode || options.consecutive_3_mode || 'hard';
-    var fairness = (options.fairnessMultiConsec !== undefined)
-      ? !!options.fairnessMultiConsec
-      : (options.fairness_multi_consec !== undefined ? !!options.fairness_multi_consec : true);
-    var rawFmEv = options.fairnessMode || options.fairness_mode || 'standard';
-    var fairnessMode = (rawFmEv === 'progressive') ? 'progressive' : 'standard';
-    var studentWeights = options.studentWeights || options.student_weights || null;
-    var twoPeriodMode = !!(options.twoPeriodMode || options.two_period_mode);
+    var fairness = (options.fairnessMultiConsec !== undefined) ? !!options.fairnessMultiConsec : (options.fairness_multi_consec !== undefined ? !!options.fairness_multi_consec : true);
+    var rawFmEv = options.fairnessMode || options.fairness_mode || 'standard', fairnessMode = (rawFmEv === 'progressive') ? 'progressive' : 'standard';
+    var studentWeights = options.studentWeights || options.student_weights || null, twoPeriodMode = !!(options.twoPeriodMode || options.two_period_mode);
     var allowEasyMediumSameDay = !!(options.allowEasyMediumSameDay || options.allow_easy_medium_same_day);
-    var rawPm = options.twoPeriodPenaltyMode || options.two_period_penalty_mode || 'emergency';
-    var twoPeriodPenaltyMode = (rawPm === 'balanced' || rawPm === 'flexible') ? rawPm : 'emergency';
-    var targets = normalizeDifficultyTargets(difficultyTargets);
-    var cTargets = normalizeCourseTargets(courseTargets);
-    var hardT = targets.hard !== undefined ? targets.hard : 3;
-    var penEE = twoPeriodMode ? sameDayPairPolicy('easy', 'easy', allowEasyMediumSameDay, twoPeriodPenaltyMode).penalty : 0;
-    var penEM = (twoPeriodMode && allowEasyMediumSameDay) ? sameDayPairPolicy('easy', 'medium', true, twoPeriodPenaltyMode).penalty : 0;
-
-    var worstTotal = 0;
-    var evalStudents = 0;
+    var twoPeriodCap = normalizeTwoPeriodCap(options.twoPeriodCap || options.two_period_cap, allowEasyMediumSameDay);
+    var twoPeriodPenaltyMode = normalizeTwoPeriodPenaltyMode(options.twoPeriodPenaltyMode || options.two_period_penalty_mode);
+    var useVisibleScale = (options.useVisibleScale !== undefined) ? !!options.useVisibleScale : true;
+    var targets = normalizeDifficultyTargets(difficultyTargets), cTargets = normalizeCourseTargets(courseTargets);
+    var hardT = targets.hard !== undefined ? targets.hard : 3, combEE = pairGapPenalty(0, hardT), combOther = pairGapPenalty(0, Math.min(7, hardT + 1));
+    var pairOrder = [['hard','hard'],['medium','hard'],['medium','medium'],['easy','hard'],['easy','medium'],['easy','easy']], allowedPairSpecs = [];
+    if (twoPeriodMode) {
+      for (var pi = 0; pi < pairOrder.length; pi++) {
+        var pa = pairOrder[pi][0], pb = pairOrder[pi][1], pol = sameDayPairPolicy(pa, pb, twoPeriodCap, twoPeriodPenaltyMode);
+        if (pol.allowed) allowedPairSpecs.push({ a: pa, b: pb, cost: (useVisibleScale ? pol.pressure : pol.penalty) + ((pa === 'easy' && pb === 'easy') ? combEE : combOther) });
+      }
+    }
+    var worstTotal = 0, evalStudents = 0;
     Object.keys(registrations || {}).forEach(function (student) {
-      var enrolled = Array.from(new Set((registrations[student] || []).map(function (c) { return String(c || '').trim(); }).filter(function (c) {
-        return c && requiredExam(c, examRequired);
-      })));
-      var k = enrolled.length;
-      if (k === 0) return;
-      evalStudents++;
-      if (k < 2) return;
-      var sW = resolveStudentWeight(student, studentWeights);
-      var sWorst = 0;
-      // Sort targets ascending (by rearrangement inequality, maximizes sum of gap penalties).
-      // In 1-period mode, exams i < j are on distinct days so gap >= j - i - 1.
-      // In 2-period mode, at most 2 exams share a day, so {i..j} spans >= ceil((j - i + 1)/2) days,
-      // guaranteeing any cross-day pair has gap >= max(0, ceil((j - i + 1)/2) - 2).
+      var enrolled = Array.from(new Set((registrations[student] || []).map(function (c) { return String(c || '').trim(); }).filter(function (c) { return c && requiredExam(c, examRequired); })));
+      var k = enrolled.length; if (k === 0) return; evalStudents++; if (k < 2) return;
+      var sW = resolveStudentWeight(student, studentWeights), sWorst = 0;
       var tList = enrolled.map(function (c) { return resolveCourseTarget(c, difficulties, targets, cTargets); }).sort(function (a, b) { return a - b; });
-      for (var i = 0; i < k; i++) {
-        for (var j = i + 1; j < k; j++) {
-          var minGap = twoPeriodMode ? Math.max(0, Math.ceil((j - i + 1) / 2) - 2) : (j - i - 1);
-          sWorst += pairGapPenalty(minGap, tList[j]);
-        }
-      }
-      if (fairness && k >= 4) {
-        sWorst += multiConsecPenalty(k - 1, fairnessMode);
-      }
-      if (c3Mode === 'soft' && k >= 3) {
-        sWorst += (k - 2) * 250;
-      }
-      if (twoPeriodMode) {
-        var eCnt = 0, mCnt = 0;
-        for (var ei = 0; ei < k; ei++) {
-          var df = String(difficulties[enrolled[ei]] || 'medium').toLowerCase();
-          if (df === 'easy') eCnt++;
-          else if (df === 'medium') mCnt++;
-        }
-        var emPairs = allowEasyMediumSameDay ? Math.min(eCnt, mCnt) : 0;
-        var eePairs = Math.floor((eCnt - emPairs) / 2);
-        if (emPairs > 0) {
-          sWorst += emPairs * (penEM + pairGapPenalty(0, Math.min(7, hardT + 1)));
-        }
-        if (eePairs > 0) {
-          sWorst += eePairs * (penEE + pairGapPenalty(0, hardT));
+      for (var i = 0; i < k; i++) for (var j = i + 1; j < k; j++) sWorst += pairGapPenalty(twoPeriodMode ? Math.max(0, Math.ceil((j - i + 1) / 2) - 2) : (j - i - 1), tList[j]);
+      if (fairness && k >= 4) sWorst += multiConsecPenalty(k - 1, fairnessMode);
+      if (c3Mode === 'soft' && k >= 3) sWorst += (k - 2) * 250;
+      if (twoPeriodMode && allowedPairSpecs.length) {
+        var eCnt = 0, mCnt = 0, hCnt = 0;
+        for (var ei = 0; ei < k; ei++) { var df = String(difficulties[enrolled[ei]] || 'medium').toLowerCase(); if (df === 'easy') eCnt++; else if (df === 'hard') hCnt++; else mCnt++; }
+        for (var sp = 0; sp < allowedPairSpecs.length; sp++) {
+          var spec = allowedPairSpecs[sp], cnt = 0;
+          if (spec.a === 'hard' && spec.b === 'hard') { cnt = Math.floor(hCnt / 2); hCnt -= cnt * 2; }
+          else if (spec.a === 'medium' && spec.b === 'hard') { cnt = Math.min(mCnt, hCnt); mCnt -= cnt; hCnt -= cnt; }
+          else if (spec.a === 'medium' && spec.b === 'medium') { cnt = Math.floor(mCnt / 2); mCnt -= cnt * 2; }
+          else if (spec.a === 'easy' && spec.b === 'hard') { cnt = Math.min(eCnt, hCnt); eCnt -= cnt; hCnt -= cnt; }
+          else if (spec.a === 'easy' && spec.b === 'medium') { cnt = Math.min(eCnt, mCnt); eCnt -= cnt; mCnt -= cnt; }
+          else if (spec.a === 'easy' && spec.b === 'easy') { cnt = Math.floor(eCnt / 2); eCnt -= cnt * 2; }
+          if (cnt > 0) sWorst += cnt * spec.cost;
         }
       }
       worstTotal += sWorst * sW;
@@ -358,19 +324,25 @@
     return { ord: ord, iso: iso, period: p, hasPeriod: hasP, slotKey: hasP ? (iso + '|' + p) : iso };
   }
 
-  function sameDayPairPolicy(diffA, diffB, allowEasyMedium, penaltyMode) {
-    var da = String(diffA || 'medium').toLowerCase();
-    var db = String(diffB || 'medium').toLowerCase();
-    var pm = (penaltyMode === 'balanced' || penaltyMode === 'flexible') ? penaltyMode : 'emergency';
-    if (da === 'easy' && db === 'easy') {
-      var penE = pm === 'flexible' ? 100 : (pm === 'balanced' ? 250 : 500);
-      return { allowed: true, penalty: penE, pressure: 60, pressureOk: 30 };
-    }
-    if (allowEasyMedium && ((da === 'easy' && db === 'medium') || (da === 'medium' && db === 'easy'))) {
-      var penM = pm === 'flexible' ? 150 : (pm === 'balanced' ? 400 : 750);
-      return { allowed: true, penalty: penM, pressure: 90, pressureOk: 45 };
-    }
-    return { allowed: false, penalty: 0, pressure: 0, pressureOk: 0 };
+  var SAME_DAY_PAIR_TABLE = {
+    'easy|easy':     { rank: 0, pressureOk: 30,  pressure: 30,  emergency: 500,  balanced: 250,  flexible: 100, realistic: 30  },
+    'easy|medium':   { rank: 1, pressureOk: 45,  pressure: 45,  emergency: 750,  balanced: 400,  flexible: 150, realistic: 45  },
+    'easy|hard':     { rank: 2, pressureOk: 65,  pressure: 65,  emergency: 1100, balanced: 600,  flexible: 240, realistic: 65  },
+    'medium|medium': { rank: 3, pressureOk: 80,  pressure: 80,  emergency: 1400, balanced: 750,  flexible: 300, realistic: 80  },
+    'medium|hard':   { rank: 4, pressureOk: 110, pressure: 110, emergency: 2000, balanced: 1100, flexible: 450, realistic: 110 },
+    'hard|hard':     { rank: 5, pressureOk: 150, pressure: 150, emergency: 3000, balanced: 1600, flexible: 700, realistic: 150 }
+  };
+  var TWO_PERIOD_CAP_MAX_RANK = { strict_ee: 0, strict_em: 1, flexible: 3, open: 5 };
+  function sameDayPairPolicy(diffA, diffB, capOrAllowEasyMedium, penaltyMode) {
+    var da = String(diffA || 'medium').toLowerCase(), db = String(diffB || 'medium').toLowerCase();
+    if (da !== 'easy' && da !== 'medium' && da !== 'hard') da = 'medium';
+    if (db !== 'easy' && db !== 'medium' && db !== 'hard') db = 'medium';
+    var ordMap = { easy: 0, medium: 1, hard: 2 }, key = (ordMap[da] <= ordMap[db]) ? (da + '|' + db) : (db + '|' + da);
+    var rec = SAME_DAY_PAIR_TABLE[key] || SAME_DAY_PAIR_TABLE['medium|medium'];
+    var cap = (typeof capOrAllowEasyMedium === 'string') ? normalizeTwoPeriodCap(capOrAllowEasyMedium, false) : (capOrAllowEasyMedium ? 'strict_em' : 'strict_ee');
+    var pm = normalizeTwoPeriodPenaltyMode(penaltyMode), maxRank = TWO_PERIOD_CAP_MAX_RANK[cap] !== undefined ? TWO_PERIOD_CAP_MAX_RANK[cap] : 0;
+    var allowed = rec.rank <= maxRank;
+    return { allowed: allowed, rank: rec.rank, penalty: allowed ? rec[pm] : 0, steeringPenalty: rec[pm], pressure: rec.pressure, pressureOk: rec.pressureOk };
   }
 
   function evaluateSchedule(schedule, registrations, difficulties, examRequired, nonStudyHolidays, difficultyTargets, courseTargets, maxStudentsPerDay, options) {
@@ -385,8 +357,8 @@
     var manualOverrides = options.manualOverrides || options.manual_overrides || null;
     var titaniumLinks = options.titaniumLinks || options.titanium_links || null;
     var allowEasyMediumSameDay = !!(options.allowEasyMediumSameDay || options.allow_easy_medium_same_day);
-    var rawPm = options.twoPeriodPenaltyMode || options.two_period_penalty_mode || 'emergency';
-    var twoPeriodPenaltyMode = (rawPm === 'balanced' || rawPm === 'flexible') ? rawPm : 'emergency';
+    var twoPeriodCap = normalizeTwoPeriodCap(options.twoPeriodCap || options.two_period_cap, allowEasyMediumSameDay);
+    var twoPeriodPenaltyMode = normalizeTwoPeriodPenaltyMode(options.twoPeriodPenaltyMode || options.two_period_penalty_mode);
     var twoPeriodActive = !!(options.twoPeriodMode || options.two_period_mode);
     var rawFmEv2 = options.fairnessMode || options.fairness_mode || 'standard';
     var fairnessMode = (rawFmEv2 === 'progressive') ? 'progressive' : 'standard';
@@ -470,7 +442,7 @@
               if (!courseConflicts[k]) courseConflicts[k] = { a: a, b: b, students: new Set() };
               courseConflicts[k].students.add(String(student));
             } else {
-              var pol = sameDayPairPolicy(difficulties[a], difficulties[b], allowEasyMediumSameDay, twoPeriodPenaltyMode);
+              var pol = sameDayPairPolicy(difficulties[a], difficulties[b], twoPeriodCap, twoPeriodPenaltyMode);
               if (!pol.allowed) {
                 if (!courseConflicts[k]) courseConflicts[k] = { a: a, b: b, students: new Set(), same_day_forbidden: true };
                 courseConflicts[k].students.add(String(student));
@@ -594,6 +566,7 @@
     var totalNonFirstExams = 0;
     var perStudent = [];
     var objectiveScore = 0;
+    var internalObjectiveScore = 0;
     var weightedObjectiveScore = 0;
     var hardC3Violations = 0;
     var sameDayDoubleStudents = new Set();
@@ -667,87 +640,43 @@
         return { course: it.course, date: it.iso, period: parsedPeriod[it.course] || 1, ord: it.ord, difficulty: diff, gap_before: gapBefore, target_days: effTarget, base_target: baseTarget, combined_same_day: combT !== undefined };
       });
 
-      // Unified Objective Penalty Score (100% parity with solver_worker_code.js)
-      // studentPenalty tracks realistic unweighted student pressure (decoupled from steering & priority weights)
-      var sW = resolveStudentWeight(student, studentWeights);
-      totalStudentWeight += sW;
-      var studentPenalty = 0;
-      var studentObjRaw = 0;
-      var studentSameDayPairs = 0;
+      var sW = resolveStudentWeight(student, studentWeights); totalStudentWeight += sW;
+      var studentPenalty = 0, studentObjVisible = 0, studentObjInternal = 0, studentSameDayPairs = 0;
       for (var ie = 0; ie < examsDetail.length; ie++) {
         var d1o = examsDetail[ie].ord;
         for (var je = ie + 1; je < examsDetail.length; je++) {
           var d2o = examsDetail[je].ord;
           if (d2o === d1o) {
             if (twoPeriodActive && examsDetail[ie].period !== examsDetail[je].period) {
-              var sdPol = sameDayPairPolicy(examsDetail[ie].difficulty, examsDetail[je].difficulty, allowEasyMediumSameDay, twoPeriodPenaltyMode);
-              if (sdPol.allowed) {
-                studentObjRaw += sdPol.penalty;
-                var prepAdequate = (examsDetail[ie].gap_before === null) || (examsDetail[ie].gap_before >= examsDetail[ie].target_days);
-                studentPenalty += prepAdequate ? sdPol.pressureOk : sdPol.pressure;
-                sameDayDoublePairs++;
-                studentSameDayPairs++;
-                sameDayDoubleStudents.add(student);
-              } else {
-                // Disallowed two-period difficulty pair (e.g., manual hard+any or medium+medium in two periods):
-                // Fair proportional penalty so manual schedules can be compared numerically without distorting scale.
-                var isHardPair = (examsDetail[ie].difficulty === 'hard' || examsDetail[je].difficulty === 'hard');
-                var disObj = twoPeriodPenaltyMode === 'flexible'
-                  ? (isHardPair ? 450 : 300)
-                  : (twoPeriodPenaltyMode === 'balanced'
-                    ? (isHardPair ? 750 : 550)
-                    : (isHardPair ? 1200 : 900));
-                studentObjRaw += disObj;
-                studentPenalty += isHardPair ? 140 : 110;
-                sameDayDoublePairs++;
-                studentSameDayPairs++;
-                sameDayDoubleStudents.add(student);
-              }
+              var sdPol = sameDayPairPolicy(examsDetail[ie].difficulty, examsDetail[je].difficulty, twoPeriodCap, twoPeriodPenaltyMode), visPairPen = sdPol.pressure;
+              studentObjInternal += sdPol.allowed ? sdPol.penalty : sdPol.steeringPenalty; studentObjVisible += visPairPen; studentPenalty += visPairPen;
+              sameDayDoublePairs++; studentSameDayPairs++; sameDayDoubleStudents.add(student);
             }
             continue;
           }
-          var ge = effectiveStudyGapOrd(d1o, d2o, nonStudyOrds);
-          var td = examsDetail[je].base_target;
-          var pPen = pairGapPenalty(ge, td);
-          studentObjRaw += pPen;
-          studentPenalty += pPen;
+          var pPen = pairGapPenalty(effectiveStudyGapOrd(d1o, d2o, nonStudyOrds), examsDetail[je].base_target);
+          studentObjInternal += pPen; studentObjVisible += pPen; studentPenalty += pPen;
         }
       }
-      // Combined preparation penalty for double-exam days (Easy+Easy = Hard, Easy+Medium = Hard+1)
       if (twoPeriodActive) {
         Object.keys(doubleDayCombTarget).forEach(function (oKey) {
           var oNum = Number(oKey);
-          if (prevDayMap[oNum] !== undefined) {
-            var gPrev = effectiveStudyGapOrd(prevDayMap[oNum], oNum, nonStudyOrds);
-            var combPen = pairGapPenalty(gPrev, doubleDayCombTarget[oNum]);
-            studentObjRaw += combPen;
-            studentPenalty += combPen;
-          }
+          if (prevDayMap[oNum] !== undefined) { var combPen = pairGapPenalty(effectiveStudyGapOrd(prevDayMap[oNum], oNum, nonStudyOrds), doubleDayCombTarget[oNum]); studentObjInternal += combPen; studentObjVisible += combPen; studentPenalty += combPen; }
         });
       }
-      if (items.length >= 4 && studentConsecPairs >= 2) {
-        // Baseline cumulative multi-consecutive fatigue (+40 per extra pair) stays in realistic student_penalty
-        // while remaining 100% invariant when switching fairness policies (standard / progressive / off).
-        studentPenalty += multiConsecPenalty(studentConsecPairs, 'standard');
-        if (fairness) {
-          var fPen = multiConsecPenalty(studentConsecPairs, fairnessMode);
-          studentObjRaw += fPen;
-        }
-      }
+      if (items.length >= 4 && studentConsecPairs >= 2) { studentPenalty += multiConsecPenalty(studentConsecPairs, 'standard'); if (fairness) { var fPen = multiConsecPenalty(studentConsecPairs, fairnessMode); studentObjInternal += fPen; studentObjVisible += fPen; } }
       for (var kd = 0; kd < uniqOrds.length - 2; kd++) {
-        if (effectiveStudyGapOrd(uniqOrds[kd], uniqOrds[kd + 1], nonStudyOrds) === 0 &&
-            effectiveStudyGapOrd(uniqOrds[kd + 1], uniqOrds[kd + 2], nonStudyOrds) === 0) {
-          if (c3Mode === 'hard') hardC3Violations += 1;
-          else if (c3Mode === 'soft') { studentObjRaw += 250; studentPenalty += 250; }
+        if (effectiveStudyGapOrd(uniqOrds[kd], uniqOrds[kd + 1], nonStudyOrds) === 0 && effectiveStudyGapOrd(uniqOrds[kd + 1], uniqOrds[kd + 2], nonStudyOrds) === 0) {
+          if (c3Mode === 'hard') hardC3Violations += 1; else if (c3Mode === 'soft') { studentObjInternal += 250; studentObjVisible += 250; studentPenalty += 250; }
         }
       }
-      objectiveScore += studentObjRaw;
-      weightedObjectiveScore += studentObjRaw * sW;
+      objectiveScore += studentObjVisible; internalObjectiveScore += studentObjInternal; weightedObjectiveScore += studentObjInternal * sW;
 
       perStudent.push({
         student: student,
         exam_count: items.length,
         student_penalty: studentPenalty,
+        student_objective_share: studentObjVisible,
         same_day_double_pairs: studentSameDayPairs,
         consecutive_exam_days: maxRun,
         consecutive_exam_pairs: studentConsecPairs,
@@ -826,7 +755,7 @@
       !hardC3Violated
     );
 
-    var worstInfo = computeWorstPossiblePenalty(registrations, difficulties, examRequired, targets, cTargets, { consecutive3Mode: c3Mode, fairnessMultiConsec: fairness, fairnessMode: fairnessMode, studentWeights: null, twoPeriodMode: twoPeriodActive, allowEasyMediumSameDay: allowEasyMediumSameDay, twoPeriodPenaltyMode: twoPeriodPenaltyMode });
+    var worstInfo = computeWorstPossiblePenalty(registrations, difficulties, examRequired, targets, cTargets, { consecutive3Mode: c3Mode, fairnessMultiConsec: fairness, fairnessMode: fairnessMode, studentWeights: null, twoPeriodMode: twoPeriodActive, twoPeriodCap: twoPeriodCap, allowEasyMediumSameDay: allowEasyMediumSameDay, twoPeriodPenaltyMode: twoPeriodPenaltyMode, useVisibleScale: true });
     var wMax = worstInfo.worst_possible_penalty;
     var evalStudCnt = Object.keys(studentDates).length;
     var globalQualityIdx = wMax > 0
@@ -876,7 +805,10 @@
       student_count_evaluated: Object.keys(studentDates).length,
       non_study_holidays_applied: nonStudyList,
       objective_score: objectiveScore,
+      internal_objective_score: internalObjectiveScore,
       weighted_objective_score: weightedObjectiveScore,
+      two_period_cap_applied: twoPeriodCap,
+      two_period_penalty_mode_applied: twoPeriodPenaltyMode,
       course_student_counts: courseStudentCounts,
       two_period_mode_applied: twoPeriodActive,
       same_day_double_exam_students: sameDayDoubleStudents.size,
@@ -905,6 +837,8 @@
     effectiveStudyGap: effectiveStudyGap,
     pairKey: pairKey,
     parseSlotToken: parseSlotToken,
+    normalizeTwoPeriodCap: normalizeTwoPeriodCap,
+    normalizeTwoPeriodPenaltyMode: normalizeTwoPeriodPenaltyMode,
     sameDayPairPolicy: sameDayPairPolicy,
     pairGapPenalty: pairGapPenalty,
     multiConsecPenalty: multiConsecPenalty,

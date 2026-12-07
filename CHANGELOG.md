@@ -1,5 +1,43 @@
 # Changelog — Smart Scheduler (المُجدول)
 
+## [3.6.7] — 2026-12-07 (Final Production Polish: 100% Live Bilingual Re-Render & Prominent Manual-Edit Bar)
+
+### Final Polish (Zero Solver Heuristic or Formula Changes)
+- **100% Live AR ⇄ EN Language Switching (`js/app.js`):**
+  - Extracted `#importResult` rendering into a live `renderImportSummary()` helper backed by `state.importBannerState` (covering file imports, demo sandbox, restored sessions, and course-settings updates) and wired it into `applyLanguage()`, eliminating the last remaining Arabic cards/banner when switching to English.
+  - Wired `updateGenAccordionBadges()`, `renderOverridesList()`, `renderTitaniumList()`, and `renderDateConstraintsList()` directly into `applyLanguage()` so Generate accordion status pills and empty-state rule labels always translate instantaneously.
+- **Prominent Interactive Manual-Edit Dropdown Bar (`js/app.js`, `style.css`):** Upgraded `.gen-manual-acc` in both **Generate Schedules** and **Evaluate & Compare** to match `.breakdown-acc` with larger padding (`13px 16px`), crisp hover framing, and an explicit **«فتح الأدوات ▾» / «Expand ▾»** indicator with rotating chevron.
+
+## [3.6.6] — 2026-12-07 (Complete Tutorial Overhaul, Calendar Extra Rest Days Relocation & Two-Period Dropdown Fix)
+
+### Fixes & UX Refinements (Zero Solver Heuristic or Formula Changes)
+- **Complete Interactive Tutorial Center Audit & Simplification (`js/tutorial.js`, `index.html`, `style.css`):**
+  - **Decluttered Tour Hub:** Replaced the crowded multi-card grid + duplicate suggestion box with a compact 1-card **🚀 Full End-to-End Tour (10 steps)** hero and 6 clean slim rows (marking the user's active tab with a subtle **`📍 أنت هنا الآن`** pill).
+  - **Added Dedicated Compare & Manual Schedule Tour (5 steps):** Covers uploading existing Excel/CSV timetables, **➕ Create Manual Schedule from Scratch** (with live setup box preview), Pareto comparison & renaming (`✏️`), visual editing, and exporting / Student Portal sharing directly from Compare.
+  - **Explicit Export & Student Portal Coverage:** Both the 10-step Full Tour and the 6-step Interactive Editor Tour explicitly spotlight official exports (**Excel / CSV / Print PDF**) and **🎓 Student Portal Link** (including in-place link updates).
+  - **Respects User's Simple / Advanced Mode:** Removed automatic mode switching completely; the Engine & Advanced Settings tour now teaches users how to toggle **`#modeToggleBtn`** themselves (with an optional opt-in button) and never switches anyone out of Advanced Mode.
+  - **Fixed All Spotlight Layering, Scrolling & Selector Bugs:** Lowered `.tut-highlight-target` `z-index` to `20` so highlighted background sections never bleed over open modals (`z-index: 999`); aligned tall sections (`#courseSettings`, `#conflictReport`, `#accPolicies`, `#studentPriorityBox`, `#accEngine`, `#genScheduleTable`) cleanly to the top of the viewport; verified 100% of tutorial selectors against live DOM IDs (`#genQuickCard`, `#quickWarmStartBtn`, `#twoPeriodSection`, `#studentPriorityBox`, `#genActionBar`, `#genScheduleTable`, `#evalUploadGrid`, `#manualScheduleBox`).
+- **Moved «Extra Rest Days» to Calendar Tab (`index.html`, `js/app.js`):** Relocated `#extraSpanWrap` (along with its `?` tooltip and a new bilingual `field-hint`) from Tab 4 Generate to Tab 3 Calendar right beside Start Date, appearing cleanly in both Simple and Advanced modes whenever **Auto End Date** is selected.
+- **Fixed Two-Period Dropdown Widths & Click Area (`index.html`, `style.css`):** Wrapped both Two-Period `<select>` controls inside equal-width `.tp-field` blocks (`max-width: 520px`, `select { width: 100% }`) with `width: fit-content` labels so both dropdowns align identically and clicking empty space beside a dropdown no longer opens it accidentally.
+
+## [3.6.5] — 2026-12-07 (Interactive Tutorial Hub, Empty-State Demo Link & Full Portal Sync)
+- Introduced the Interactive Tutorial Hub, restored `#emptyDemoPromptWrap` in empty Tab 1, and synchronized full `student.html` & `site_config.js` features.
+
+## [3.6.4] — 2026-12-07 (Anonymized Demo Dataset, Smart Guided Recovery, Auto-Live Calendar & UI Polish)
+- Added 100% anonymized realistic demo dataset (`js/demo_data.js`), Smart Guided Recovery, Fixed Date Range default with always-live visual calendar & mobile-friendly holiday brush, Restore Original Uploaded File, Delete Entire Level, dynamic level `<select>` in Add New Student, Combobox Auto Flip-Up, prominent Course Breakdown bar, English dynamic re-rendering, and reliable AudioContext + Search Complete toast.
+
+## [3.6.3] — 2026-12-07 (Full Undo/Redo on Student Registrations, Export Draft Guard & Duplicate ID Protection)
+- Added unified Undo/Redo + Save/Cancel on Student Registrations, guarded `.xlsx` export against unsaved drafts, blocked duplicate Student ID overwrites, cleared abandoned custom levels on cancel, added no-op detection on bulk level edits, and fixed `tests/importer_tests.js` Test 4 comment.
+
+## [3.6.2] — 2026-12-07 (Dynamic Levels Dropdown, Levels Undo/Redo, Unsaved Draft Protection & Prominent Course Search)
+- Replaced `<datalist>` with dynamic `<select>` level dropdowns (`4..7+` years + `➕ Add custom level`), staged Undo/Redo on Assign Levels, 3-choice unsaved-changes guard, and prominent **`🔍 بحث عن مادة` / `🔍 Find Course`** capsule with click-outside dismissal.
+
+## [3.6.1] — 2026-12-07 (Audit & Evaluation Consistency Release)
+- Unified visible same-day pair pressure (`+30..+150`) for 100% `Realistic` vs. visible parity; added `student_objective_share` for exact Edit Impact parity; removed hardcoded course keyword exclusions; fixed `benchmarks/run_bench.js` `parityDiff`; hid Period 1 badges when no Period 2 exists; added Copy-as-Text fallback & unified lang/theme keys.
+
+## [3.6.0] — 2026-12-07 (Two-Period Parity, Student & Levels Manager, In-Place Portal Updates & Clean UX Suite)
+- Decoupled internal two-period steering from visible penalty & GQI, added 4-level Same-Day Cap + `Realistic` mode, Student & Levels Manager modal, Edit Impact cumulative toggle, collapsible Conflicts & Rules, Quick Course Search, Course Breakdown, schedule renaming, 30s-fade Footer Dhikr, 10s-fade Student Portal Dhikr bar + About footer, and Cloudflare Worker `/update` with `editToken`.
+
 ## [3.5.13] — 2026-12-04 (Mobile-First Student Portal, Resilient Short-Link Loader & Serene Dhikr Widget)
 
 ### Improvements & Fixes

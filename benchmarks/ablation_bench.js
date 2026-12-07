@@ -1,4 +1,4 @@
-// Smart Scheduler 3.5.13 — Ablation Benchmark Runner (Node.js)
+// Smart Scheduler 3.6.7 — Ablation Benchmark Runner (Node.js)
 // Compares current-engine feature ablations: MRV-only (no Elite) vs Regret-2 only vs Elite Pool only vs Full
 // Usage: node benchmarks/ablation_bench.js [--seconds 15] [--seeds 101,202,303,404,505] [--case M1_medium_realistic]
 'use strict';
@@ -34,7 +34,7 @@ function main() {
     { name: 'full_engine (Regret2+MRV + Elite)', repairMode: 'both', enableElitePool: true }
   ];
 
-  console.log('=== Smart Scheduler 3.5.13 Ablation Benchmark ===');
+  console.log('=== Smart Scheduler 3.6.7 Ablation Benchmark ===');
   console.log('Case:', bench.name, '| Time/seed:', args.seconds + 's | Seeds:', args.seeds.join(', '));
 
   for (const cfg of configs) {

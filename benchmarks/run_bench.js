@@ -1,4 +1,4 @@
-// Smart Scheduler 3.5.13 — Reproducible Local Benchmark Runner (Node.js)
+// Smart Scheduler 3.6.7 — Reproducible Local Benchmark Runner (Node.js)
 // Usage: node benchmarks/run_bench.js [--seconds 10] [--seeds 101,202,303,404,505] [--case M1_medium_realistic]
 'use strict';
 
@@ -26,7 +26,7 @@ function main() {
   if (args.onlyCase) suite = suite.filter(c => c.name === args.onlyCase);
 
   const results = [];
-  console.log('=== Smart Scheduler 3.5.13 Benchmark Suite ===');
+  console.log('=== Smart Scheduler 3.6.7 Benchmark Suite ===');
   console.log('Time limit per seed:', args.seconds + 's | Seeds:', args.seeds.join(', '));
 
   for (const bench of suite) {
@@ -60,7 +60,7 @@ function main() {
           prep.meta.nonStudyHolidays, prep.meta.targets, prep.meta.cTargets, prep.meta.maxCap,
           { consecutive3Mode: prep.meta.c3Mode, fairnessMultiConsec: prep.meta.fairness, manualOverrides: prep.meta.manualOverrides, titaniumLinks: prep.meta.validLinks }
         );
-        coreObj = ev.objective_score;
+        coreObj = (ev.weighted_objective_score !== undefined) ? ev.weighted_objective_score : ev.objective_score;
         coreH3 = ev.hard_c3_violations;
         parityDiff = Math.abs((doneMsg.objective || 0) - coreObj) + Math.abs((doneMsg.hardC3Violations || 0) - coreH3);
         valid = ev.valid;
