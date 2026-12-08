@@ -589,8 +589,8 @@
   });
 
   // Static Browser Engine Status (No Server Required!)
-  state.serverVersion = '3.6.7';
-  if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 3.6.7', 'Browser Engine · 3.6.7');
+  state.serverVersion = '3.6.8';
+  if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 3.6.8', 'Browser Engine · 3.6.8');
 
   // Student Modal
   $('closeStudentModal').onclick = function () { $('studentModal').classList.add('hidden'); };
@@ -5062,11 +5062,11 @@
     });
     if ($('hdrKicker')) $('hdrKicker').textContent = currentLang === 'en' ? 'EXAM TIMETABLING PLATFORM' : 'منصة جدولة الامتحانات الجامعية';
     if ($('hdrTitle')) $('hdrTitle').textContent = currentLang === 'en' ? 'Smart Scheduler' : 'المُجدول';
-    document.title = currentLang === 'en' ? 'Smart Scheduler · 3.6.7' : 'المُجدول | Smart Scheduler · 3.6.7';
+    document.title = currentLang === 'en' ? 'Smart Scheduler · 3.6.8' : 'المُجدول | Smart Scheduler · 3.6.8';
     if ($('langToggleBtn')) $('langToggleBtn').textContent = currentLang === 'en' ? '🌐 عربي' : '🌐 EN';
     if ($('hdrSubtitle')) $('hdrSubtitle').textContent = currentLang === 'en' ? 'Smart University Exam Timetabling & Evaluation Platform' : 'منصة ذكية لتحليل وتقييم وإنشاء جداول الامتحانات الجامعية';
     if ($('hdrCredit')) $('hdrCredit').textContent = currentLang === 'en' ? 'Developed by: Eng. Abdelhady Ibrahim Mahrous' : 'إعداد وتطوير: م. عبدالهادي إبراهيم محروس';
-    if ($('footerCredit')) $('footerCredit').innerHTML = currentLang === 'en' ? 'Developed by: <b>Eng. Abdelhady Ibrahim Mahrous</b> · Smart Scheduler (v3.6.7)' : 'إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 3.6.7)';
+    if ($('footerCredit')) $('footerCredit').innerHTML = currentLang === 'en' ? 'Developed by: <b>Eng. Abdelhady Ibrahim Mahrous</b> · Smart Scheduler (v3.6.8)' : 'إعداد وتطوير: <b>م. عبدالهادي إبراهيم محروس</b> · المُجدول (الإصدار 3.6.8)';
     if ($('startTutorialBtn')) $('startTutorialBtn').textContent = currentLang === 'en' ? '❓ Tutorial' : '❓ دليل الاستخدام';
     if ($('aboutBtn')) { $('aboutBtn').textContent = currentLang === 'en' ? 'ℹ️ About' : 'ℹ️ عن المشروع'; $('aboutBtn').title = tr('عن المنصة والمطوّر', 'About the platform & developer'); }
     if ($('closeAboutModal')) $('closeAboutModal').textContent = tr('إغلاق ×', 'Close ×');
@@ -5074,7 +5074,7 @@
     if ($('closeInfoListModal')) $('closeInfoListModal').textContent = tr('إغلاق ×', 'Close ×');
     if (window.AboutModal && typeof window.AboutModal.render === 'function') window.AboutModal.render();
     populateSeniorLevelDropdown();
-    if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 3.6.7', 'Browser Engine · 3.6.7');
+    if ($('status')) $('status').textContent = tr('يعمل في المتصفح · 3.6.8', 'Browser Engine · 3.6.8');
     if ($('scheduleLabel')) $('scheduleLabel').placeholder = tr('مثال: الجدول المقترح أ', 'e.g., Proposed Schedule A');
     if ($('ovReason')) $('ovReason').placeholder = tr('اختياري — مثال: طلب رئيس القسم', 'Optional — e.g., Department request');
     if ($('maxStudentsPerDay')) $('maxStudentsPerDay').placeholder = tr('بدون حد — مثال: 220', 'No limit — e.g., 220');
@@ -5166,7 +5166,7 @@
 
   function collectAppPrefs() {
     return {
-      version: '3.6.7',
+      version: '3.6.8',
       timeLimit: Number($('timeLimit') ? $('timeLimit').value : 60) || 60,
       unlimitedTime: !!($('unlimitedTime') && $('unlimitedTime').checked),
       autoStopPlateau: !!($('autoStopPlateau') && $('autoStopPlateau').checked),
@@ -5307,7 +5307,7 @@
     if (state.isDemoMode || !state.registrations || !Object.keys(state.registrations).length) return;
     try {
       var payload = {
-        version: '3.6.7',
+        version: '3.6.8',
         savedAt: Date.now(),
         activeTab: state.activeTab || 'data',
         registrations: state.registrations,

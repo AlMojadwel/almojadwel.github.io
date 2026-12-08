@@ -1,8 +1,10 @@
-// Smart Scheduler (المُجدول) — Student Exam Portal (Desktop & Mobile Balanced + Smart 10s Fade Dhikr + Resilient Loader)
+// Smart Scheduler (المُجدول) — Student Exam Portal (v3.6.8: Mobile-First + Personal & Highlighted Full Schedule + Smart 10s Fade Dhikr)
 (function (global) {
   'use strict';
   var LANG_KEY = 'scheduler3000_lang_v1', THEME_KEY = 'scheduler3000_theme_v1', LAST_ID_KEY = 'smart_scheduler_portal_last_sid_v1', DHIKR_PREF_KEY = 'scheduler3000_dhikr_prefs_v1', PORTAL_DHIKR_KEY = 'smart_scheduler_portal_dhikr_ui_v1';
-  var currentLang = ((localStorage.getItem(LANG_KEY) || localStorage.getItem('smart_scheduler_lang')) === 'en') ? 'en' : 'ar', portalData = null, lastStatusState = null;
+  var currentLang = ((localStorage.getItem(LANG_KEY) || localStorage.getItem('smart_scheduler_lang')) === 'en') ? 'en' : 'ar';
+  var portalData = null, lastStatusState = null;
+  var activeSid = '', activeView = 'personal', fullFilterText = '', fullOnlyMine = false;
   var ADHKAR_LIST = ['اللهم صلِّ وسلم وبارك على نبينا محمد ﷺ', 'سبحان الله وبحمده، سبحان الله العظيم', 'ربِّ اشرح لي صدري ويسّر لي أمري', 'أستغفر الله العظيم وأتوب إليه', 'اللهم لا سهل إلا ما جعلته سهلًا', 'لا حول ولا قوة إلا بالله العلي العظيم', 'الحمد لله حمدًا كثيرًا طيبًا مباركًا فيه', 'لا إله إلا الله وحده لا شريك له'];
   var dhikrIdx = 0, dhikrPaused = false, dhikrAutoTimer = null, dhikrPrefs = { count: 0 }, portalDhikrUI = { hidden: false, vibrate: true };
   try { var savedD = JSON.parse(localStorage.getItem(DHIKR_PREF_KEY) || 'null'); if (savedD && typeof savedD === 'object') { dhikrPrefs = Object.assign({ count: 0 }, savedD); dhikrPrefs.count = Number(savedD.count) || 0; } } catch (_) {}
@@ -51,28 +53,176 @@
   function applyLangUI() {
     document.documentElement.lang = currentLang; document.documentElement.dir = currentLang === 'en' ? 'ltr' : 'rtl';
     if ($('spTitle')) $('spTitle').textContent = tr('بوابة جدول الامتحانات للطلاب', 'Student Exam Timetable Portal');
-    if ($('spSubtitle')) $('spSubtitle').textContent = (portalData && portalData.t) ? portalData.t : tr('منصة المُجدول — عرض جدولك الشخصي وأيام المذاكرة', 'Smart Scheduler — Personal Exam Timetable');
+    if ($('spSubtitle')) $('spSubtitle').textContent = (portalData && portalData.t) ? portalData.t : tr('منصة المُجدول — عرض جدولك الشخصي والجدول العام وأيام المذاكرة', 'Smart Scheduler — Personal & Full Exam Timetable');
     if ($('spLangBtn')) $('spLangBtn').textContent = currentLang === 'en' ? '🌐 عربي' : '🌐 EN';
     if ($('spThemeBtn')) $('spThemeBtn').textContent = document.body.classList.contains('dark') ? tr('☀️ فاتح', '☀️ Light') : tr('🌙 ليلي', '🌙 Dark');
     if ($('spCodeLabel')) $('spCodeLabel').textContent = tr('أدخل كود الطالب', 'Enter Your Student ID');
     if ($('spCodeInput')) $('spCodeInput').placeholder = tr('مثال: 20240015', 'e.g., 20240015');
     if ($('spSearchBtn')) $('spSearchBtn').textContent = tr('🔍 عرض جدولي', '🔍 View My Schedule');
     if ($('spPrivacyNote')) $('spPrivacyNote').textContent = tr('🔒 للخصوصية: يتم البحث بكود الطالب فقط دون عرض أسماء أو بيانات طلاب آخرين.', '🔒 Privacy: Search is by Student ID only.');
+    if ($('spBrowseFullBtn')) {
+      $('spBrowseFullBtn').textContent = tr('📅 استعراض الجدول العام الكامل', '📅 Browse Full Schedule');
+      $('spBrowseFullBtn').classList.toggle('hidden', !(portalData && Array.isArray(portalData.c) && portalData.c.length));
+    }
     if ($('spFooterBrand')) $('spFooterBrand').textContent = tr('منصة المُجدول', 'Smart Scheduler');
     if ($('aboutBtn')) $('aboutBtn').textContent = tr('ℹ️ عن المشروع', 'ℹ️ About');
     if ($('closeAboutModal')) $('closeAboutModal').textContent = tr('إغلاق ×', 'Close ×');
     if (global.AboutModal && typeof global.AboutModal.render === 'function') global.AboutModal.render();
     syncDhikrUI(); if (lastStatusState) setStatusBanner(lastStatusState);
   }
-  function renderStudentSchedule(sidRaw) {
-    var out = $('spResult'); if (!out) return;
+  function copyTextWithFeedback(txt, toastId, doneMsg, failMsg) {
+    function showCopyStatus(ok) {
+      var el = $(toastId); if (!el) return;
+      el.textContent = ok ? doneMsg : failMsg;
+      el.style.color = ok ? 'var(--green)' : 'var(--amber)';
+      el.classList.remove('hidden');
+    }
+    function fallbackCopy() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, txt.length);
+        var ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        showCopyStatus(!!ok);
+      } catch (_) { showCopyStatus(false); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { showCopyStatus(true); }).catch(fallbackCopy);
+    else fallbackCopy();
+  }
+  function resolveStudentId(sidRaw) {
     var sid = String(sidRaw || '').trim();
-    if (!sid) { out.innerHTML = '<div class="sp-msg sp-warn">' + esc(tr('يرجى كتابة كود الطالب أولًا.', 'Please enter your Student ID first.')) + '</div>'; return; }
-    if (!portalData || !portalData.e) { out.innerHTML = '<div class="sp-msg sp-err">' + esc(tr('لم يتم تحميل بيانات الجدول من الرابط.', 'Schedule data is not loaded.')) + '</div>'; return; }
+    if (!sid || !portalData || !portalData.e) return { sid: sid, idxs: null };
     var idxs = portalData.e[sid];
-    if (!idxs) { var low = sid.toLowerCase(), keys = Object.keys(portalData.e); for (var k = 0; k < keys.length; k++) if (keys[k].toLowerCase() === low) { sid = keys[k]; idxs = portalData.e[sid]; break; } }
-    if (!idxs || !idxs.length) { out.innerHTML = '<div class="sp-msg sp-err">' + esc(tr('لم يتم العثور على جدول للكود «' + sid + '». تأكد من كتابة الكود بشكل صحيح.', 'No schedule found for "' + sid + '".')) + '</div>'; return; }
-    try { localStorage.setItem(LAST_ID_KEY, sid); } catch (_) {}
+    if (!idxs) {
+      var low = sid.toLowerCase(), keys = Object.keys(portalData.e);
+      for (var k = 0; k < keys.length; k++) {
+        if (keys[k].toLowerCase() === low) { sid = keys[k]; idxs = portalData.e[sid]; break; }
+      }
+    }
+    return { sid: sid, idxs: (idxs && idxs.length) ? idxs : null };
+  }
+  function buildAllScheduleData(mySet) {
+    var courses = (portalData && portalData.c) || [], slots = (portalData && portalData.s) || [];
+    var hasAnyPeriod = slots.some(function (s) { return String(s || '').indexOf('|2') >= 0; });
+    var byDate = {};
+    for (var i = 0; i < courses.length; i++) {
+      var rawSlot = String(slots[i] || '').trim();
+      if (!rawSlot) continue;
+      var parts = rawSlot.split('|'), iso = parts[0], per = parts.length > 1 ? Number(parts[1]) : 1;
+      if (!iso) continue;
+      if (!byDate[iso]) byDate[iso] = { date: iso, ord: isoToOrd(iso), items: [], hasMine: false };
+      var isMine = !!(mySet && mySet[i]);
+      if (isMine) byDate[iso].hasMine = true;
+      byDate[iso].items.push({ idx: i, course: courses[i], date: iso, period: per, isMine: isMine });
+    }
+    var days = Object.keys(byDate).map(function (k) { return byDate[k]; }).sort(function (a, b) { return a.ord - b.ord; });
+    days.forEach(function (d) {
+      d.items.sort(function (a, b) {
+        if (a.period !== b.period) return a.period - b.period;
+        if (a.isMine !== b.isMine) return a.isMine ? -1 : 1;
+        return String(a.course).localeCompare(String(b.course));
+      });
+    });
+    return { days: days, totalCourses: courses.length, hasAnyPeriod: hasAnyPeriod };
+  }
+  function buildFullDaysListHtml(allData, filterStr, onlyMineFlag) {
+    var q = String(filterStr || '').trim().toLowerCase(), html = '', visibleCourses = 0;
+    allData.days.forEach(function (d) {
+      var matched = d.items.filter(function (it) {
+        if (onlyMineFlag && !it.isMine) return false;
+        if (q && String(it.course || '').toLowerCase().indexOf(q) === -1 && String(d.date).indexOf(q) === -1 && dayName(d.date).toLowerCase().indexOf(q) === -1) return false;
+        return true;
+      });
+      if (!matched.length) return;
+      visibleCourses += matched.length;
+      var dayHasMine = matched.some(function (it) { return it.isMine; });
+      var rowsHtml = matched.map(function (it) {
+        var perBadge = allData.hasAnyPeriod ? ('<span class="sp-badge ' + (it.period === 2 ? 'sp-b-amber' : 'sp-b-blue') + '">' + esc(it.period === 2 ? tr('فترة 2', 'Period 2') : tr('فترة 1', 'Period 1')) + '</span>') : '';
+        var mineBadge = it.isMine ? ('<span class="sp-badge sp-b-mine">' + esc(tr('✓ مادتك', '✓ Yours')) + '</span>') : '';
+        return '<div class="sp-day-course' + (it.isMine ? ' is-mine' : '') + '"><div class="sp-day-course-name">' + esc(it.course) + '</div><div class="sp-day-course-badges">' + perBadge + mineBadge + '</div></div>';
+      }).join('');
+      html += '<div class="sp-day-group' + (dayHasMine ? ' has-mine' : '') + '"><div class="sp-day-head"><span>📅 ' + esc(dayName(d.date)) + ' <span class="sp-date-sub">' + esc(d.date) + '</span></span><span class="sp-badge ' + (dayHasMine ? 'sp-b-green' : 'sp-b-blue') + '">' + matched.length + ' ' + esc(tr(matched.length === 1 ? 'مادة' : 'مواد', matched.length === 1 ? 'exam' : 'exams')) + '</span></div><div class="sp-day-courses">' + rowsHtml + '</div></div>';
+    });
+    if (!visibleCourses) {
+      return '<div class="sp-msg sp-warn" style="margin:0;">' + esc(tr('لا توجد مواد مطابقة لفلتر البحث الحالي.', 'No courses match your current search filter.')) + '</div>';
+    }
+    return html;
+  }
+  function renderViewTabsHtml(myCount, totalCount) {
+    if (!activeSid) return '';
+    return '<div class="sp-view-tabs no-print" role="tablist">' +
+      '<button type="button" id="spTabPersonal" class="sp-view-tab' + (activeView === 'personal' ? ' active' : '') + '" role="tab" aria-selected="' + (activeView === 'personal' ? 'true' : 'false') + '">🎯 ' + esc(tr('جدولي الشخصي', 'My Schedule')) + ' <span class="sp-tab-cnt">' + myCount + '</span></button>' +
+      '<button type="button" id="spTabFull" class="sp-view-tab' + (activeView === 'full' ? ' active' : '') + '" role="tab" aria-selected="' + (activeView === 'full' ? 'true' : 'false') + '">📅 ' + esc(tr('الجدول العام الكامل', 'Full Schedule')) + ' <span class="sp-tab-cnt">' + totalCount + '</span></button>' +
+    '</div>';
+  }
+  function bindViewTabEvents() {
+    if ($('spTabPersonal')) $('spTabPersonal').onclick = function () { if (activeView !== 'personal') { activeView = 'personal'; renderCurrentView(); } };
+    if ($('spTabFull')) $('spTabFull').onclick = function () { if (activeView !== 'full') { activeView = 'full'; renderCurrentView(); } };
+  }
+  function renderFullScheduleCard(mySet, myCount) {
+    var out = $('spResult'); if (!out || !portalData) return;
+    var allData = buildAllScheduleData(mySet);
+    var arrow = currentLang === 'en' ? ' → ' : ' ← ';
+    var rangeStr = allData.days.length ? (allData.days[0].date + arrow + allData.days[allData.days.length - 1].date) : '';
+    var copyLines = [tr('📅 الجدول العام الكامل للامتحانات: ', '📅 Full Exam Schedule: ') + (portalData.t || '')];
+    allData.days.forEach(function (d) {
+      copyLines.push('\n— ' + dayName(d.date) + ' (' + d.date + '):');
+      d.items.forEach(function (it) {
+        var perTxt = allData.hasAnyPeriod ? (' [' + (it.period === 2 ? tr('فترة 2', 'P2') : tr('فترة 1', 'P1')) + ']') : '';
+        copyLines.push((it.isMine ? '★ ' : '• ') + it.course + perTxt + (it.isMine ? (' (' + tr('مادتك', 'Yours') + ')') : ''));
+      });
+    });
+    var mineChipHtml = activeSid ? ('<span class="sp-meta-chip accent">✓ ' + myCount + ' ' + esc(tr('موادك ملوّنة بالجدول', 'yours highlighted')) + '</span>') : '';
+    var mineToggleHtml = activeSid ? ('<button type="button" id="spFullMineToggle" class="sp-filter-pill' + (fullOnlyMine ? ' active' : '') + '">' + esc(fullOnlyMine ? tr('✓ إظهار موادي فقط (مفعّل)', '✓ My courses only (ON)') : tr('🎯 إظهار موادي فقط', '🎯 Highlighted only')) + '</button>') : '';
+    var legendHtml = activeSid
+      ? ('<div class="sp-full-legend no-print"><span class="sp-legend-dot"></span><span>' + esc(tr('المواد المميّزة باللون الأخضر هي موادك المسجّلة للكود «' + activeSid + '» لتعرف موقعها وسط باقي مواد القسم.', 'Highlighted courses belong to your ID "' + activeSid + '" so you can see where they fall in the full timetable.')) + '</span></div>')
+      : ('<div class="sp-full-legend no-print"><span>💡 ' + esc(tr('أدخل كودك بالأعلى لتمييز موادك تلقائيًا داخل الجدول العام وحساب أيام المذاكرة الخاصة بك.', 'Enter your Student ID above to highlight your enrolled courses and see your study gaps.')) + '</span></div>');
+    out.innerHTML = renderViewTabsHtml(myCount, allData.totalCourses) +
+      '<div class="sp-card">' +
+        '<div class="sp-card-head">' +
+          '<div><h2 style="margin:0 0 4px;font-size:18.5px;">📅 ' + esc(tr('الجدول العام الكامل', 'Full Department Schedule')) + '</h2>' +
+          '<div class="sp-sub-meta"><span class="sp-meta-chip">📚 ' + allData.totalCourses + ' ' + esc(tr('مادة', 'courses')) + '</span><span class="sp-meta-chip">🗓️ ' + allData.days.length + ' ' + esc(tr('أيام امتحانات', 'exam days')) + '</span>' + (rangeStr ? '<span class="sp-meta-chip">' + esc(rangeStr) + '</span>' : '') + mineChipHtml + '</div></div>' +
+          '<div class="sp-card-actions no-print"><button type="button" id="spCopyFullBtn" class="sp-btn-sec sp-btn-outline">' + esc(tr('📋 نسخ الجدول العام', '📋 Copy Full')) + '</button><button type="button" id="spPrintBtn" class="sp-btn-sec">' + esc(tr('🖨️ طباعة / PDF', '🖨️ Print / PDF')) + '</button></div>' +
+        '</div>' +
+        '<div id="spCopyToast" class="sp-copy-toast hidden"></div>' +
+        legendHtml +
+        '<div class="sp-full-tools no-print"><input type="search" id="spFullSearchInput" class="sp-full-search" value="' + esc(fullFilterText) + '" placeholder="' + esc(tr('🔍 ابحث باسم المادة أو اليوم...', '🔍 Search course name or day...')) + '">' + mineToggleHtml + '</div>' +
+        '<div id="spFullDaysList" class="sp-days-grid">' + buildFullDaysListHtml(allData, fullFilterText, activeSid ? fullOnlyMine : false) + '</div>' +
+      '</div>';
+    bindViewTabEvents();
+    if ($('spPrintBtn')) $('spPrintBtn').onclick = function () { window.print(); };
+    if ($('spCopyFullBtn')) $('spCopyFullBtn').onclick = function () {
+      copyTextWithFeedback(copyLines.join('\n'), 'spCopyToast', tr('✓ تم نسخ الجدول العام بنجاح.', '✓ Full schedule copied!'), tr('⚠️ تعذر النسخ التلقائي؛ استخدم «طباعة / PDF».', '⚠️ Automatic copy unavailable; use Print/PDF.'));
+    };
+    if ($('spFullSearchInput')) $('spFullSearchInput').oninput = function () {
+      fullFilterText = this.value || '';
+      var box = $('spFullDaysList');
+      if (box) box.innerHTML = buildFullDaysListHtml(allData, fullFilterText, activeSid ? fullOnlyMine : false);
+    };
+    if ($('spFullMineToggle')) $('spFullMineToggle').onclick = function () {
+      fullOnlyMine = !fullOnlyMine;
+      renderFullScheduleCard(mySet, myCount);
+    };
+  }
+  function renderCurrentView() {
+    var out = $('spResult'); if (!out) return;
+    if (!portalData || !portalData.e) { out.innerHTML = '<div class="sp-msg sp-err">' + esc(tr('لم يتم تحميل بيانات الجدول من الرابط.', 'Schedule data is not loaded.')) + '</div>'; return; }
+    if (!activeSid) {
+      if (activeView === 'full') renderFullScheduleCard(null, 0);
+      return;
+    }
+    var resolved = resolveStudentId(activeSid);
+    if (!resolved.idxs) {
+      out.innerHTML = '<div class="sp-msg sp-err">' + esc(tr('لم يتم العثور على جدول للكود «' + activeSid + '». تأكد من كتابة الكود بشكل صحيح.', 'No schedule found for "' + activeSid + '".')) + '</div>';
+      return;
+    }
+    var sid = resolved.sid, idxs = resolved.idxs, mySet = {};
+    idxs.forEach(function (ci) { mySet[ci] = true; });
+    if (activeView === 'full') {
+      renderFullScheduleCard(mySet, idxs.length);
+      return;
+    }
     var nonStudyOrds = (portalData.n || []).map(isoToOrd);
     var items = idxs.map(function (ci) { var rawSlot = String(portalData.s[ci] || ''), parts = rawSlot.split('|'); return { course: portalData.c[ci], date: parts[0], period: parts.length > 1 ? Number(parts[1]) : 1, ord: isoToOrd(parts[0]) }; }).sort(function (a, b) { return (a.ord - b.ord) || (a.period - b.period) || a.course.localeCompare(b.course); });
     var cohortHasP2 = (portalData.s || []).some(function (s) { return String(s || '').indexOf('|2') >= 0; }), hasAnyPeriod = cohortHasP2 || items.some(function (x) { return x.period === 2; });
@@ -94,14 +244,30 @@
       mobileCardsHtml += '<div class="sp-exam-item' + itemStateCls + '"><div class="sp-exam-top"><div class="sp-exam-title">' + esc(it.course) + '</div><span class="sp-exam-idx">' + (idx + 1) + '</span></div><div class="sp-exam-meta"><div class="sp-exam-date">📅 ' + esc(dayName(it.date)) + ' <span class="sp-date-sub">' + esc(it.date) + '</span>' + perBadge + '</div><div>' + gapBadge + '</div></div></div>';
     });
     var arrow = currentLang === 'en' ? ' → ' : ' ← ';
-    out.innerHTML = '<div class="sp-card"><div class="sp-card-head"><div><h2 style="margin:0 0 4px;font-size:19px;">' + esc(tr('جدول الطالب: ', 'Student Timetable: ')) + '<span class="sp-id-pill">' + esc(sid) + '</span></h2><div class="sp-sub-meta"><span class="sp-meta-chip">📚 ' + items.length + ' ' + esc(tr('امتحانات', 'exams')) + '</span><span class="sp-meta-chip">🗓️ ' + esc(firstDate + arrow + lastDate) + '</span></div></div><div class="sp-card-actions no-print"><button type="button" id="spCopyTextBtn" class="sp-btn-sec sp-btn-outline">' + esc(tr('📋 نسخ جدولي', '📋 Copy Text')) + '</button><button type="button" id="spPrintBtn" class="sp-btn-sec">' + esc(tr('🖨️ طباعة / PDF', '🖨️ Print / PDF')) + '</button></div></div><div id="spCopyToast" class="sp-copy-toast hidden"></div><div class="sp-mobile-list">' + mobileCardsHtml + '</div><div class="sp-table-wrap"><table class="sp-table"><thead><tr><th>#</th><th>' + esc(tr('المادة', 'Course')) + '</th><th>' + esc(tr('اليوم والتاريخ', 'Day & Date')) + '</th><th>' + esc(tr('أيام المذاكرة قبل الامتحان', 'Study Days Before')) + '</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div></div>';
+    var totalCourses = (portalData.c || []).length;
+    out.innerHTML = renderViewTabsHtml(items.length, totalCourses) +
+      '<div class="sp-card"><div class="sp-card-head"><div><h2 style="margin:0 0 4px;font-size:18.5px;">' + esc(tr('جدول الطالب: ', 'Student Timetable: ')) + '<span class="sp-id-pill">' + esc(sid) + '</span></h2><div class="sp-sub-meta"><span class="sp-meta-chip">📚 ' + items.length + ' ' + esc(tr('امتحانات', 'exams')) + '</span><span class="sp-meta-chip">🗓️ ' + esc(firstDate + arrow + lastDate) + '</span></div></div><div class="sp-card-actions no-print"><button type="button" id="spCopyTextBtn" class="sp-btn-sec sp-btn-outline">' + esc(tr('📋 نسخ جدولي', '📋 Copy Text')) + '</button><button type="button" id="spPrintBtn" class="sp-btn-sec">' + esc(tr('🖨️ طباعة / PDF', '🖨️ Print / PDF')) + '</button></div></div><div id="spCopyToast" class="sp-copy-toast hidden"></div><div class="sp-mobile-list">' + mobileCardsHtml + '</div><div class="sp-table-wrap"><table class="sp-table"><thead><tr><th>#</th><th>' + esc(tr('المادة', 'Course')) + '</th><th>' + esc(tr('اليوم والتاريخ', 'Day & Date')) + '</th><th>' + esc(tr('أيام المذاكرة قبل الامتحان', 'Study Days Before')) + '</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div></div>';
+    bindViewTabEvents();
     if ($('spPrintBtn')) $('spPrintBtn').onclick = function () { window.print(); };
     if ($('spCopyTextBtn')) $('spCopyTextBtn').onclick = function () {
-      var txt = copyLines.join('\n'), doneMsg = tr('✓ تم نسخ جدولك بنجاح — يمكنك لصقه في الملاحظات أو واتساب.', '✓ Schedule copied!'), failMsg = tr('⚠️ تعذر النسخ التلقائي؛ استخدم «طباعة / PDF» أو لقطة شاشة.', '⚠️ Automatic copy unavailable; use Print/PDF.');
-      function showCopyStatus(ok) { var el = $('spCopyToast'); if (!el) return; el.textContent = ok ? doneMsg : failMsg; el.style.color = ok ? 'var(--green)' : 'var(--amber)'; el.classList.remove('hidden'); }
-      function fallbackCopy() { try { var ta = document.createElement('textarea'); ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, txt.length); var ok = document.execCommand('copy'); document.body.removeChild(ta); showCopyStatus(!!ok); } catch (_) { showCopyStatus(false); } }
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { showCopyStatus(true); }).catch(fallbackCopy); else fallbackCopy();
+      copyTextWithFeedback(copyLines.join('\n'), 'spCopyToast', tr('✓ تم نسخ جدولك بنجاح — يمكنك لصقه في الملاحظات أو واتساب.', '✓ Schedule copied!'), tr('⚠️ تعذر النسخ التلقائي؛ استخدم «طباعة / PDF» أو لقطة شاشة.', '⚠️ Automatic copy unavailable; use Print/PDF.'));
     };
+  }
+  function renderStudentSchedule(sidRaw) {
+    var out = $('spResult'); if (!out) return;
+    var sid = String(sidRaw || '').trim();
+    if (!sid) { out.innerHTML = '<div class="sp-msg sp-warn">' + esc(tr('يرجى كتابة كود الطالب أولًا.', 'Please enter your Student ID first.')) + '</div>'; return; }
+    if (!portalData || !portalData.e) { out.innerHTML = '<div class="sp-msg sp-err">' + esc(tr('لم يتم تحميل بيانات الجدول من الرابط.', 'Schedule data is not loaded.')) + '</div>'; return; }
+    var resolved = resolveStudentId(sid);
+    if (!resolved.idxs) {
+      activeSid = '';
+      out.innerHTML = '<div class="sp-msg sp-err">' + esc(tr('لم يتم العثور على جدول للكود «' + sid + '». تأكد من كتابة الكود بشكل صحيح.', 'No schedule found for "' + sid + '".')) + '</div>';
+      return;
+    }
+    activeSid = resolved.sid;
+    activeView = 'personal';
+    try { localStorage.setItem(LAST_ID_KEY, activeSid); } catch (_) {}
+    renderCurrentView();
   }
   async function fetchShortPortalWithRetry(wUrl, shortId) {
     var maxAttempts = 3, lastErr = null;
@@ -129,9 +295,10 @@
   document.addEventListener('DOMContentLoaded', function () {
     if ((localStorage.getItem(THEME_KEY) || localStorage.getItem('smart_scheduler_theme')) === 'dark') document.body.classList.add('dark');
     applyLangUI(); startDhikrAutoRotate();
-    if ($('spLangBtn')) $('spLangBtn').onclick = function () { currentLang = currentLang === 'ar' ? 'en' : 'ar'; try { localStorage.setItem(LANG_KEY, currentLang); localStorage.setItem('smart_scheduler_lang', currentLang); } catch (_) {} applyLangUI(); if ($('spCodeInput') && $('spCodeInput').value.trim()) renderStudentSchedule($('spCodeInput').value); };
+    if ($('spLangBtn')) $('spLangBtn').onclick = function () { currentLang = currentLang === 'ar' ? 'en' : 'ar'; try { localStorage.setItem(LANG_KEY, currentLang); localStorage.setItem('smart_scheduler_lang', currentLang); } catch (_) {} applyLangUI(); if (activeSid || activeView === 'full') renderCurrentView(); };
     if ($('spThemeBtn')) $('spThemeBtn').onclick = function () { document.body.classList.toggle('dark'); var thv = document.body.classList.contains('dark') ? 'dark' : 'light'; try { localStorage.setItem(THEME_KEY, thv); localStorage.setItem('smart_scheduler_theme', thv); } catch (_) {} applyLangUI(); };
     if ($('spSearchForm')) $('spSearchForm').onsubmit = function (e) { e.preventDefault(); renderStudentSchedule($('spCodeInput') ? $('spCodeInput').value : ''); };
+    if ($('spBrowseFullBtn')) $('spBrowseFullBtn').onclick = function () { if (!portalData) return; activeView = 'full'; renderCurrentView(); };
     if ($('spDhikrCard')) $('spDhikrCard').addEventListener('pointerdown', function () { dhikrPaused = true; });
     if ($('spDhikrText')) $('spDhikrText').onclick = function () { dhikrPaused = true; rotateDhikrSmooth(); };
     if ($('spDhikrNextBtn')) $('spDhikrNextBtn').onclick = function () { dhikrPaused = true; rotateDhikrSmooth(); };

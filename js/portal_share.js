@@ -1,7 +1,8 @@
-// Smart Scheduler (المُجدول) — Privacy-First Student Portal Link Builder (In-Place Update + Smart Period Stripping)
+// Smart Scheduler (المُجدول) — Privacy-First Student Portal Link Builder (v3.6.8: In-Place Update + Silent Turnstile + Verified Copy Fallback)
 (function (global) {
   'use strict';
   var PUBLISHED_LINKS_KEY = 'smart_scheduler_published_portals_v1';
+  var turnstileLoadPromise = null;
   function isEn() { return (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang === 'en'); }
   function tr(ar, en) { return isEn() ? en : ar; }
   function esc(str) { return String(str || '').replace(/[&<>"']/g, function (m) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]; }); }
@@ -31,10 +32,57 @@
   }
   function getPortalBaseUrl() { try { return new URL('student.html', global.location.href).href; } catch (_) { return 'student.html'; } }
   function getWorkerBaseUrl() { var cfg = global.SITE_CONFIG || {}, u = String(cfg.studentPortalWorkerUrl || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; return u.replace(/\/+$/, ''); }
+  function loadTurnstileApi() {
+    if (global.turnstile) return Promise.resolve(global.turnstile);
+    if (turnstileLoadPromise) return turnstileLoadPromise;
+    turnstileLoadPromise = new Promise(function (resolve) {
+      var sc = document.createElement('script');
+      sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      sc.async = true; sc.defer = true;
+      sc.onload = function () { resolve(global.turnstile || null); };
+      sc.onerror = function () { resolve(null); };
+      document.head.appendChild(sc);
+    });
+    return turnstileLoadPromise;
+  }
+  async function getTurnstileTokenIfConfigured() {
+    var cfg = global.SITE_CONFIG || {}, siteKey = String(cfg.turnstileSiteKey || '').trim();
+    if (!siteKey) return '';
+    try {
+      var api = await loadTurnstileApi();
+      if (!api || typeof api.render !== 'function') return '';
+      return await new Promise(function (resolve) {
+        var box = document.createElement('div');
+        box.style.cssText = 'position:fixed;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none;';
+        document.body.appendChild(box);
+        var done = false, wid = null;
+        function finish(tok) {
+          if (done) return; done = true;
+          try { if (wid !== null && api.remove) api.remove(wid); } catch (_) {}
+          try { if (box.parentNode) box.parentNode.removeChild(box); } catch (_) {}
+          resolve(tok || '');
+        }
+        setTimeout(function () { finish(''); }, 6000);
+        try {
+          wid = api.render(box, {
+            sitekey: siteKey,
+            execution: 'render',
+            appearance: 'execute',
+            callback: function (tok) { finish(tok); },
+            'error-callback': function () { finish(''); },
+            'expired-callback': function () { finish(''); }
+          });
+        } catch (_) { finish(''); }
+      });
+    } catch (_) { return ''; }
+  }
   async function publishToCloudflareIfConfigured(payloadObj) {
     var wBase = getWorkerBaseUrl(); if (!wBase) return null;
     try {
-      var resp = await fetch(wBase + '/publish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadObj) });
+      var headers = { 'Content-Type': 'application/json' };
+      var tsTok = await getTurnstileTokenIfConfigured();
+      if (tsTok) headers['X-Turnstile-Token'] = tsTok;
+      var resp = await fetch(wBase + '/publish', { method: 'POST', headers: headers, body: JSON.stringify(payloadObj) });
       if (!resp.ok) return null;
       var data = await resp.json();
       if (data && data.id) {
@@ -57,7 +105,22 @@
     if (!linkArea) return;
     linkArea.innerHTML = '<div class="portal-url-box"><input type="text" id="portalGeneratedUrl" readonly value="' + esc(finalUrl) + '"></div><div class="btn-row" style="margin-top:10px;"><button type="button" id="copyPortalUrlBtn" style="background:#0f766e;color:#fff;">' + esc(tr('📋 نسخ الرابط للطلاب', '📋 Copy Student Link')) + '</button><a class="about-link-btn" href="' + esc(finalUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(tr('👁️ معاينة صفحة الطالب ↗', '👁️ Preview Student Portal ↗')) + '</a></div><div id="portalCopyStatus" class="muted" style="margin-top:8px;font-size:13px;">' + statusNoteHtml + '</div>' + (lenWarn || '');
     var copyBtn = document.getElementById('copyPortalUrlBtn'), urlInp = document.getElementById('portalGeneratedUrl'), statusEl = document.getElementById('portalCopyStatus');
-    if (copyBtn && urlInp) copyBtn.onclick = function () { urlInp.select(); urlInp.setSelectionRange(0, urlInp.value.length); function okMsg() { if (statusEl) statusEl.innerHTML = '<span class="success">' + esc(tr('✓ تم نسخ رابط بوابة الطلاب بنجاح! يمكنك لصقه مباشرة في جروب الدفعة.', '✓ Student portal link copied! Paste it directly in the student group.')) + '</span>'; } if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(urlInp.value).then(okMsg).catch(function () { document.execCommand('copy'); okMsg(); }); else { document.execCommand('copy'); okMsg(); } };
+    if (copyBtn && urlInp) copyBtn.onclick = function () {
+      urlInp.select(); urlInp.setSelectionRange(0, urlInp.value.length);
+      function showCopyMsg(ok) {
+        if (!statusEl) return;
+        statusEl.innerHTML = ok
+          ? '<span class="success">' + esc(tr('✓ تم نسخ رابط بوابة الطلاب بنجاح! يمكنك لصقه مباشرة في جروب الدفعة.', '✓ Student portal link copied! Paste it directly in the student group.')) + '</span>'
+          : '<span class="warning">' + esc(tr('⚠️ تعذر النسخ التلقائي — الرابط محدد أعلاه، اضغط Ctrl+C لنسخه يدويًا.', '⚠️ Automatic copy failed — the link is selected above; press Ctrl+C to copy manually.')) + '</span>';
+      }
+      function legacyCopy() {
+        var ok = false;
+        try { ok = !!document.execCommand('copy'); } catch (_) { ok = false; }
+        showCopyMsg(ok);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(urlInp.value).then(function () { showCopyMsg(true); }).catch(legacyCopy);
+      else legacyCopy();
+    };
   }
   async function publishNewAndRender(schedule, registrations, examRequired, nonStudyHolidays, titleLabel, linkArea) {
     var built = buildPortalPayload(schedule, registrations, examRequired, nonStudyHolidays, titleLabel);
@@ -76,7 +139,7 @@
     var initTitle = String(titleLabel || tr('جدول الامتحانات', 'Exam Schedule')).slice(0, 120), savedLinks = getWorkerBaseUrl() ? loadPublishedLinks() : [], updateBoxHtml = '';
     if (savedLinks.length) {
       var optsHtml = savedLinks.map(function (l, idx) { return '<option value="' + idx + '">' + esc((l.title || tr('رابط منشور', 'Published link')) + ' (?id=' + l.id + ')') + '</option>'; }).join('');
-      updateBoxHtml = '<div class="sub-box" style="margin:10px 0;padding:12px;"><div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">🔄 ' + esc(tr('تحديث رابط منشور سابقًا (بنفس اللينك دون إرسال رابط جديد للطلاب)', 'Update an Existing Published Link (keep the exact same URL)')) + '</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><select id="portalExistingLinkSel" style="flex:1 1 220px;min-height:38px;padding:6px 10px;">' + optsHtml + '</select><button type="button" id="portalUpdateExistingBtn" style="background:#0369a1;color:#fff;padding:8px 14px;min-height:38px;">' + esc(tr('🔄 تحديث نفس الرابط', '🔄 Update Same Link')) + '</button></div><small class="field-hint" style="margin-top:5px;">' + esc(tr('يستبدل الجدول والعنوان على نفس الرابط في Cloudflare دون استهلاك مساحة إضافية. (يتطلب نشر نسخة v3.6.7 من ملف cloudflare/student_portal_worker.js).', 'Replaces the schedule & title at the exact same Cloudflare URL. (Requires deploying v3.6.7 of cloudflare/student_portal_worker.js).')) + '</small></div>';
+      updateBoxHtml = '<div class="sub-box" style="margin:10px 0;padding:12px;"><div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">🔄 ' + esc(tr('تحديث رابط منشور سابقًا (بنفس اللينك دون إرسال رابط جديد للطلاب)', 'Update an Existing Published Link (keep the exact same URL)')) + '</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><select id="portalExistingLinkSel" style="flex:1 1 220px;min-height:38px;padding:6px 10px;">' + optsHtml + '</select><button type="button" id="portalUpdateExistingBtn" style="background:#0369a1;color:#fff;padding:8px 14px;min-height:38px;">' + esc(tr('🔄 تحديث نفس الرابط', '🔄 Update Same Link')) + '</button></div><small class="field-hint" style="margin-top:5px;">' + esc(tr('يستبدل الجدول والعنوان على نفس الرابط في Cloudflare دون استهلاك مساحة إضافية. (يتطلب نشر نسخة v3.6.8 من ملف cloudflare/student_portal_worker.js).', 'Replaces the schedule & title at the exact same Cloudflare URL. (Requires deploying v3.6.8 of cloudflare/student_portal_worker.js).')) + '</small></div>';
     }
     body.innerHTML = '<div class="portal-share-meta"><span class="badge badge-green">✓ ' + esc(tr(builtPreview.studentCount + ' طالبًا', builtPreview.studentCount + ' students')) + '</span> <span class="badge badge-blue">' + esc(tr(builtPreview.courseCount + ' مادة', builtPreview.courseCount + ' courses')) + '</span> <span class="badge badge-green">🔒 ' + esc(tr('بدون أسماء · بدون نقاط ضرر', 'No names · No penalty scores')) + '</span></div><div class="portal-title-edit" style="margin:12px 0 8px;"><label style="display:block;font-weight:700;font-size:13.5px;margin-bottom:5px;" for="portalCustomTitleInput">' + esc(tr('✏️ عنوان الجدول الذي سيظهر للطلاب:', '✏️ Schedule Title Shown to Students:')) + '</label><div style="display:flex;gap:8px;flex-wrap:wrap;"><input type="text" id="portalCustomTitleInput" maxlength="120" value="' + esc(initTitle) + '" placeholder="' + esc(tr('مثال: جدول امتحانات الفصل الأول 2026/2027', 'e.g., Fall 2026/2027 Final Exam Schedule')) + '" style="flex:1 1 240px;"><button type="button" id="portalNewLinkBtn" class="btn-subtle">' + esc(tr('✨ إنشاء رابط جديد', '✨ Create New Link')) + '</button></div></div>' + updateBoxHtml + '<div id="portalLinkArea"></div>';
     var titleInp = document.getElementById('portalCustomTitleInput'), newBtn = document.getElementById('portalNewLinkBtn'), updExBtn = document.getElementById('portalUpdateExistingBtn'), exSel = document.getElementById('portalExistingLinkSel'), linkArea = document.getElementById('portalLinkArea');

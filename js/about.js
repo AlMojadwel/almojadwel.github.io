@@ -6,7 +6,7 @@
   function formatPersonName(name, linkedInUrl) { var url = String(linkedInUrl || '').trim(); return url ? ('<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" class="about-ext-link" title="LinkedIn"><b>' + esc(name) + '</b> ↗</a>') : ('<b>' + esc(name) + '</b>'); }
   function renderAboutContent() {
     var body = document.getElementById('aboutModalBody'), title = document.getElementById('aboutModalTitle'); if (!body) return;
-    var cfg = global.SITE_CONFIG || {}, isEn = getLang() === 'en', ver = cfg.version || '3.6.7', origUrl = cfg.originalProjectUrl || 'https://abdullah-schedular-project.netlify.app/';
+    var cfg = global.SITE_CONFIG || {}, isEn = getLang() === 'en', ver = cfg.version || '3.6.8', origUrl = cfg.originalProjectUrl || 'https://abdullah-schedular-project.netlify.app/';
     var ghUrl = (cfg.developerGitHub || '').trim(), liUrl = (cfg.developerLinkedIn || '').trim(), origLiUrl = (cfg.originalAuthorLinkedIn || '').trim();
     if (title) title.textContent = isEn ? 'ℹ️ About Smart Scheduler' : 'ℹ️ عن منصة المُجدول';
     var linksHtml = (ghUrl ? '<a class="about-link-btn" href="' + esc(ghUrl) + '" target="_blank" rel="noopener noreferrer">GitHub ↗</a>' : '') + (liUrl ? '<a class="about-link-btn about-link-li" href="' + esc(liUrl) + '" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>' : '');

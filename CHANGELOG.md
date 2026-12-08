@@ -1,5 +1,19 @@
 # Changelog — Smart Scheduler (المُجدول)
 
+## [3.6.8] — 2026-12-08 (Mobile-First Student Portal Upgrade, Full Highlighted Schedule View & Silent Cloudflare Worker Protection)
+
+### Student Portal & Security Refinements (Zero Solver Engine or Formula Changes — `core.js`, `importers.js`, `solver_client.js`, `solver_worker_*.js` 100% Byte-for-Byte Untouched)
+- **Fixed Mobile Dhikr Card Vertical Spacing Bug (`student.html`):** Overrode `.sp-dhikr-text` with `flex: 0 0 auto; width: 100%;` inside `@media (max-width: 640px)` so switching `.sp-dhikr-bar` to `flex-direction: column` on phones no longer turns `flex-basis: 240px` into a giant empty vertical gap, and tightened mobile padding and button sizes for a crisp mobile-first layout.
+- **Full Department Schedule View + Personal Course Highlighting (`student.html`, `js/student_portal.js`):**
+  - Added a clean segmented 2-tab switcher (**`🎯 جدولي الشخصي`** | **`📅 الجدول العام الكامل`**) once a student enters their ID, plus a **`📅 استعراض الجدول العام الكامل`** button to browse the full schedule even before entering an ID.
+  - Displays all scheduled exams grouped chronologically day-by-day (with period badges when two-period mode is active), automatically highlighting the student's own enrolled courses (`✓ مادتك` / `✓ Yours`), with live course search, a **`🎯 إظهار موادي فقط`** quick filter, Copy Full Schedule, Print/PDF, and full AR/EN + Dark/Light support — using the existing payload with zero size increase.
+- **Silent Multi-Layer Protection for Cloudflare Worker (`cloudflare/student_portal_worker.js`, `js/portal_share.js`, `js/site_config.js`):**
+  - Protects `/publish` and `/update` without requiring any password/PIN from Student Affairs: strict `Origin` allow-list (`https://almojadwel.github.io` + localhost, configurable via `env.ALLOWED_ORIGINS`), strict JSON schema & 2 MB size validation (supporting up to 50,000 students and 3,000 courses), read-first per-IP rate limiting (default 20 publishes/IP/hour so blocked spam consumes 0 KV writes), and ready-to-activate silent **Cloudflare Turnstile** support (`turnstileSiteKey` in `js/site_config.js` + `env.TURNSTILE_SECRET_KEY` in Worker secrets).
+- **Audit Polish (`js/portal_share.js`, `PROJECT_CONTEXT.md`, `README.md`):**
+  - Verified the return value of `document.execCommand('copy')` in `js/portal_share.js` legacy clipboard fallback before showing a success message.
+  - Clarified exact Student Portal payload contents (course names, exam dates/periods, student IDs, and enrolled course indices — zero student names or scores) in `PROJECT_CONTEXT.md` and browser/CDN compatibility notes in `README.md`.
+  - Added clear Arabic inline comments in `js/site_config.js` for `originalAuthorLinkedIn`, `developerLinkedIn`, `developerGitHub`, and `turnstileSiteKey`.
+
 ## [3.6.7] — 2026-12-07 (Final Production Polish: 100% Live Bilingual Re-Render & Prominent Manual-Edit Bar)
 
 ### Final Polish (Zero Solver Heuristic or Formula Changes)
