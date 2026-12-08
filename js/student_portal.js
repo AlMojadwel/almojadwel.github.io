@@ -1,10 +1,10 @@
-// Smart Scheduler (المُجدول) — Student Exam Portal (v3.6.8: Mobile-First + Personal & Highlighted Full Schedule + Smart 10s Fade Dhikr)
+// Smart Scheduler (المُجدول) — Student Exam Portal (v3.6.8: Mobile-First + Personal & Highlighted Full Schedule + Jump-to-Course Dropdown + Smart 10s Fade Dhikr)
 (function (global) {
   'use strict';
   var LANG_KEY = 'scheduler3000_lang_v1', THEME_KEY = 'scheduler3000_theme_v1', LAST_ID_KEY = 'smart_scheduler_portal_last_sid_v1', DHIKR_PREF_KEY = 'scheduler3000_dhikr_prefs_v1', PORTAL_DHIKR_KEY = 'smart_scheduler_portal_dhikr_ui_v1';
   var currentLang = ((localStorage.getItem(LANG_KEY) || localStorage.getItem('smart_scheduler_lang')) === 'en') ? 'en' : 'ar';
   var portalData = null, lastStatusState = null;
-  var activeSid = '', activeView = 'personal', fullFilterText = '', fullOnlyMine = false;
+  var activeSid = '', activeView = 'personal', fullSearchQuery = '', highlightedCourseIdx = -1, fullOnlyMine = false;
   var ADHKAR_LIST = ['اللهم صلِّ وسلم وبارك على نبينا محمد ﷺ', 'سبحان الله وبحمده، سبحان الله العظيم', 'ربِّ اشرح لي صدري ويسّر لي أمري', 'أستغفر الله العظيم وأتوب إليه', 'اللهم لا سهل إلا ما جعلته سهلًا', 'لا حول ولا قوة إلا بالله العلي العظيم', 'الحمد لله حمدًا كثيرًا طيبًا مباركًا فيه', 'لا إله إلا الله وحده لا شريك له'];
   var dhikrIdx = 0, dhikrPaused = false, dhikrAutoTimer = null, dhikrPrefs = { count: 0 }, portalDhikrUI = { hidden: false, vibrate: true };
   try { var savedD = JSON.parse(localStorage.getItem(DHIKR_PREF_KEY) || 'null'); if (savedD && typeof savedD === 'object') { dhikrPrefs = Object.assign({ count: 0 }, savedD); dhikrPrefs.count = Number(savedD.count) || 0; } } catch (_) {}
@@ -105,16 +105,19 @@
   function buildAllScheduleData(mySet) {
     var courses = (portalData && portalData.c) || [], slots = (portalData && portalData.s) || [];
     var hasAnyPeriod = slots.some(function (s) { return String(s || '').indexOf('|2') >= 0; });
-    var byDate = {};
+    var byDate = {}, flatItems = [];
     for (var i = 0; i < courses.length; i++) {
       var rawSlot = String(slots[i] || '').trim();
       if (!rawSlot) continue;
       var parts = rawSlot.split('|'), iso = parts[0], per = parts.length > 1 ? Number(parts[1]) : 1;
       if (!iso) continue;
-      if (!byDate[iso]) byDate[iso] = { date: iso, ord: isoToOrd(iso), items: [], hasMine: false };
+      var ord = isoToOrd(iso);
+      if (!byDate[iso]) byDate[iso] = { date: iso, ord: ord, items: [], hasMine: false };
       var isMine = !!(mySet && mySet[i]);
       if (isMine) byDate[iso].hasMine = true;
-      byDate[iso].items.push({ idx: i, course: courses[i], date: iso, period: per, isMine: isMine });
+      var rec = { idx: i, course: courses[i], date: iso, ord: ord, period: per, isMine: isMine };
+      byDate[iso].items.push(rec);
+      flatItems.push(rec);
     }
     var days = Object.keys(byDate).map(function (k) { return byDate[k]; }).sort(function (a, b) { return a.ord - b.ord; });
     days.forEach(function (d) {
@@ -124,28 +127,30 @@
         return String(a.course).localeCompare(String(b.course));
       });
     });
-    return { days: days, totalCourses: courses.length, hasAnyPeriod: hasAnyPeriod };
+    flatItems.sort(function (a, b) {
+      return (a.ord - b.ord) || (a.period - b.period) || String(a.course).localeCompare(String(b.course));
+    });
+    return { days: days, flatItems: flatItems, totalCourses: flatItems.length, hasAnyPeriod: hasAnyPeriod };
   }
-  function buildFullDaysListHtml(allData, filterStr, onlyMineFlag) {
-    var q = String(filterStr || '').trim().toLowerCase(), html = '', visibleCourses = 0;
+  function buildFullDaysListHtml(allData, onlyMineFlag, hitIdx) {
+    var html = '', visibleCourses = 0;
     allData.days.forEach(function (d) {
-      var matched = d.items.filter(function (it) {
-        if (onlyMineFlag && !it.isMine) return false;
-        if (q && String(it.course || '').toLowerCase().indexOf(q) === -1 && String(d.date).indexOf(q) === -1 && dayName(d.date).toLowerCase().indexOf(q) === -1) return false;
-        return true;
-      });
+      var matched = onlyMineFlag ? d.items.filter(function (it) { return it.isMine; }) : d.items;
       if (!matched.length) return;
       visibleCourses += matched.length;
       var dayHasMine = matched.some(function (it) { return it.isMine; });
       var rowsHtml = matched.map(function (it) {
+        var isHit = (hitIdx === it.idx);
         var perBadge = allData.hasAnyPeriod ? ('<span class="sp-badge ' + (it.period === 2 ? 'sp-b-amber' : 'sp-b-blue') + '">' + esc(it.period === 2 ? tr('فترة 2', 'Period 2') : tr('فترة 1', 'Period 1')) + '</span>') : '';
         var mineBadge = it.isMine ? ('<span class="sp-badge sp-b-mine">' + esc(tr('✓ مادتك', '✓ Yours')) + '</span>') : '';
-        return '<div class="sp-day-course' + (it.isMine ? ' is-mine' : '') + '"><div class="sp-day-course-name">' + esc(it.course) + '</div><div class="sp-day-course-badges">' + perBadge + mineBadge + '</div></div>';
+        var hitBadge = isHit ? ('<span class="sp-badge sp-b-found">' + esc(tr('🔍 المادة المختارة', '🔍 Selected')) + '</span>') : '';
+        var cls = 'sp-day-course' + (it.isMine ? ' is-mine' : '') + (isHit ? ' is-search-hit' : '');
+        return '<div class="' + cls + '" data-sp-course-idx="' + it.idx + '"><div class="sp-day-course-name">' + esc(it.course) + '</div><div class="sp-day-course-badges">' + hitBadge + perBadge + mineBadge + '</div></div>';
       }).join('');
       html += '<div class="sp-day-group' + (dayHasMine ? ' has-mine' : '') + '"><div class="sp-day-head"><span>📅 ' + esc(dayName(d.date)) + ' <span class="sp-date-sub">' + esc(d.date) + '</span></span><span class="sp-badge ' + (dayHasMine ? 'sp-b-green' : 'sp-b-blue') + '">' + matched.length + ' ' + esc(tr(matched.length === 1 ? 'مادة' : 'مواد', matched.length === 1 ? 'exam' : 'exams')) + '</span></div><div class="sp-day-courses">' + rowsHtml + '</div></div>';
     });
     if (!visibleCourses) {
-      return '<div class="sp-msg sp-warn" style="margin:0;">' + esc(tr('لا توجد مواد مطابقة لفلتر البحث الحالي.', 'No courses match your current search filter.')) + '</div>';
+      return '<div class="sp-msg sp-warn" style="margin:0;">' + esc(tr('لا توجد مواد لعرضها في هذا الفلتر.', 'No courses to display for this filter.')) + '</div>';
     }
     return html;
   }
@@ -160,6 +165,16 @@
     if ($('spTabPersonal')) $('spTabPersonal').onclick = function () { if (activeView !== 'personal') { activeView = 'personal'; renderCurrentView(); } };
     if ($('spTabFull')) $('spTabFull').onclick = function () { if (activeView !== 'full') { activeView = 'full'; renderCurrentView(); } };
   }
+  function scrollToHighlightedCourse(idx) {
+    if (idx < 0) return;
+    var el = document.querySelector('[data-sp-course-idx="' + idx + '"]');
+    if (!el) return;
+    el.classList.remove('is-search-pulse');
+    void el.offsetWidth;
+    el.classList.add('is-search-pulse');
+    try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) { el.scrollIntoView(); }
+  }
+  var docDropdownCloseHandler = null;
   function renderFullScheduleCard(mySet, myCount) {
     var out = $('spResult'); if (!out || !portalData) return;
     var allData = buildAllScheduleData(mySet);
@@ -176,8 +191,9 @@
     var mineChipHtml = activeSid ? ('<span class="sp-meta-chip accent">✓ ' + myCount + ' ' + esc(tr('موادك ملوّنة بالجدول', 'yours highlighted')) + '</span>') : '';
     var mineToggleHtml = activeSid ? ('<button type="button" id="spFullMineToggle" class="sp-filter-pill' + (fullOnlyMine ? ' active' : '') + '">' + esc(fullOnlyMine ? tr('✓ إظهار موادي فقط (مفعّل)', '✓ My courses only (ON)') : tr('🎯 إظهار موادي فقط', '🎯 Highlighted only')) + '</button>') : '';
     var legendHtml = activeSid
-      ? ('<div class="sp-full-legend no-print"><span class="sp-legend-dot"></span><span>' + esc(tr('المواد المميّزة باللون الأخضر هي موادك المسجّلة للكود «' + activeSid + '» لتعرف موقعها وسط باقي مواد القسم.', 'Highlighted courses belong to your ID "' + activeSid + '" so you can see where they fall in the full timetable.')) + '</span></div>')
-      : ('<div class="sp-full-legend no-print"><span>💡 ' + esc(tr('أدخل كودك بالأعلى لتمييز موادك تلقائيًا داخل الجدول العام وحساب أيام المذاكرة الخاصة بك.', 'Enter your Student ID above to highlight your enrolled courses and see your study gaps.')) + '</span></div>');
+      ? ('<div class="sp-full-legend no-print"><span class="sp-legend-dot"></span><span>' + esc(tr('المواد المميّزة باللون الأخضر هي موادك المسجّلة للكود «' + activeSid + '». ابحث واختر أي مادة للقفز إليها وتظليلها وسط الجدول الكامل.', 'Highlighted courses belong to your ID "' + activeSid + '". Pick any course below to jump to and highlight it in context.')) + '</span></div>')
+      : ('<div class="sp-full-legend no-print"><span>💡 ' + esc(tr('أدخل كودك بالأعلى لتمييز موادك تلقائيًا، أو اختر أي مادة من القائمة أدناه للانتقال إليها وتظليلها داخل الجدول.', 'Enter your Student ID above to highlight your courses, or pick any course below to jump to it.')) + '</span></div>');
+    var showClear = !!(fullSearchQuery || highlightedCourseIdx >= 0);
     out.innerHTML = renderViewTabsHtml(myCount, allData.totalCourses) +
       '<div class="sp-card">' +
         '<div class="sp-card-head">' +
@@ -187,19 +203,115 @@
         '</div>' +
         '<div id="spCopyToast" class="sp-copy-toast hidden"></div>' +
         legendHtml +
-        '<div class="sp-full-tools no-print"><input type="search" id="spFullSearchInput" class="sp-full-search" value="' + esc(fullFilterText) + '" placeholder="' + esc(tr('🔍 ابحث باسم المادة أو اليوم...', '🔍 Search course name or day...')) + '">' + mineToggleHtml + '</div>' +
-        '<div id="spFullDaysList" class="sp-days-grid">' + buildFullDaysListHtml(allData, fullFilterText, activeSid ? fullOnlyMine : false) + '</div>' +
+        '<div class="sp-full-tools no-print">' +
+          '<div class="sp-full-search-wrap" id="spFullSearchWrap">' +
+            '<div class="sp-full-input-row">' +
+              '<input type="text" id="spFullSearchInput" class="sp-full-search" autocomplete="off" value="' + esc(fullSearchQuery) + '" placeholder="' + esc(tr('🔍 ابحث واختر مادة للانتقال إليها وتظليلها...', '🔍 Search & pick a course to highlight...')) + '">' +
+              '<button type="button" id="spFullClearBtn" class="sp-full-clear' + (showClear ? '' : ' hidden') + '" title="' + esc(tr('مسح التظليل', 'Clear highlight')) + '">×</button>' +
+            '</div>' +
+            '<div id="spFullSearchDd" class="sp-full-dd hidden" role="listbox"></div>' +
+          '</div>' +
+          mineToggleHtml +
+        '</div>' +
+        '<div id="spFullDaysList" class="sp-days-grid">' + buildFullDaysListHtml(allData, activeSid ? fullOnlyMine : false, highlightedCourseIdx) + '</div>' +
       '</div>';
     bindViewTabEvents();
     if ($('spPrintBtn')) $('spPrintBtn').onclick = function () { window.print(); };
     if ($('spCopyFullBtn')) $('spCopyFullBtn').onclick = function () {
       copyTextWithFeedback(copyLines.join('\n'), 'spCopyToast', tr('✓ تم نسخ الجدول العام بنجاح.', '✓ Full schedule copied!'), tr('⚠️ تعذر النسخ التلقائي؛ استخدم «طباعة / PDF».', '⚠️ Automatic copy unavailable; use Print/PDF.'));
     };
-    if ($('spFullSearchInput')) $('spFullSearchInput').oninput = function () {
-      fullFilterText = this.value || '';
-      var box = $('spFullDaysList');
-      if (box) box.innerHTML = buildFullDaysListHtml(allData, fullFilterText, activeSid ? fullOnlyMine : false);
+    var searchInp = $('spFullSearchInput'), ddEl = $('spFullSearchDd'), clearBtn = $('spFullClearBtn'), wrapEl = $('spFullSearchWrap');
+    function syncClearBtn() {
+      if (clearBtn) clearBtn.classList.toggle('hidden', !(fullSearchQuery || highlightedCourseIdx >= 0));
+    }
+    function closeDropdown() {
+      if (ddEl) ddEl.classList.add('hidden');
+    }
+    function pickCourseAndJump(item) {
+      if (!item) return;
+      highlightedCourseIdx = item.idx;
+      fullSearchQuery = item.course;
+      if (searchInp) searchInp.value = item.course;
+      closeDropdown();
+      syncClearBtn();
+      if (activeSid && fullOnlyMine && !item.isMine) {
+        fullOnlyMine = false;
+        renderFullScheduleCard(mySet, myCount);
+        setTimeout(function () { scrollToHighlightedCourse(item.idx); }, 30);
+        return;
+      }
+      var listBox = $('spFullDaysList');
+      if (listBox) listBox.innerHTML = buildFullDaysListHtml(allData, activeSid ? fullOnlyMine : false, highlightedCourseIdx);
+      setTimeout(function () { scrollToHighlightedCourse(item.idx); }, 25);
+    }
+    function renderDropdownOptions(query) {
+      if (!ddEl) return;
+      var q = String(query || '').trim().toLowerCase();
+      var matches = allData.flatItems.filter(function (it) {
+        if (!q) return true;
+        return String(it.course || '').toLowerCase().indexOf(q) >= 0 ||
+               String(it.date).indexOf(q) >= 0 ||
+               dayName(it.date).toLowerCase().indexOf(q) >= 0;
+      });
+      if (!matches.length) {
+        ddEl.innerHTML = '<div class="sp-full-dd-empty">' + esc(tr('لا توجد مادة مطابقة في الجدول.', 'No matching course found.')) + '</div>';
+      } else {
+        ddEl.innerHTML = matches.map(function (it) {
+          var mineTag = it.isMine ? ('<span class="sp-badge sp-b-mine" style="font-size:11px;padding:1px 6px;">✓</span>') : '';
+          var perTxt = allData.hasAnyPeriod ? (' · ' + (it.period === 2 ? tr('ف2', 'P2') : tr('ف1', 'P1'))) : '';
+          var selCls = (it.idx === highlightedCourseIdx) ? ' is-selected' : '';
+          return '<button type="button" class="sp-full-dd-item' + selCls + '" data-dd-idx="' + it.idx + '"><span class="sp-full-dd-name">' + esc(it.course) + '</span><span class="sp-full-dd-meta">' + mineTag + '<span>' + esc(dayName(it.date) + ' ' + it.date.slice(5) + perTxt) + '</span></span></button>';
+        }).join('');
+        ddEl.querySelectorAll('[data-dd-idx]').forEach(function (btn) {
+          btn.onclick = function (ev) {
+            ev.stopPropagation();
+            var idxNum = Number(btn.getAttribute('data-dd-idx'));
+            var found = allData.flatItems.find(function (x) { return x.idx === idxNum; });
+            if (found) pickCourseAndJump(found);
+          };
+        });
+      }
+      ddEl.classList.remove('hidden');
+    }
+    if (searchInp) {
+      searchInp.onfocus = function () { renderDropdownOptions(searchInp.value); };
+      searchInp.onclick = function (ev) { ev.stopPropagation(); renderDropdownOptions(searchInp.value); };
+      searchInp.oninput = function () {
+        fullSearchQuery = searchInp.value || '';
+        if (!fullSearchQuery.trim() && highlightedCourseIdx >= 0) {
+          highlightedCourseIdx = -1;
+          var listBox = $('spFullDaysList');
+          if (listBox) listBox.innerHTML = buildFullDaysListHtml(allData, activeSid ? fullOnlyMine : false, -1);
+        }
+        syncClearBtn();
+        renderDropdownOptions(fullSearchQuery);
+      };
+      searchInp.onkeydown = function (ev) {
+        if (ev.key === 'Escape') { closeDropdown(); searchInp.blur(); }
+        else if (ev.key === 'Enter') {
+          ev.preventDefault();
+          var firstBtn = ddEl && ddEl.querySelector('[data-dd-idx]');
+          if (firstBtn) firstBtn.click();
+        }
+      };
+    }
+    if (clearBtn) {
+      clearBtn.onclick = function (ev) {
+        ev.stopPropagation();
+        fullSearchQuery = '';
+        highlightedCourseIdx = -1;
+        if (searchInp) searchInp.value = '';
+        closeDropdown();
+        syncClearBtn();
+        var listBox = $('spFullDaysList');
+        if (listBox) listBox.innerHTML = buildFullDaysListHtml(allData, activeSid ? fullOnlyMine : false, -1);
+      };
+    }
+    if (docDropdownCloseHandler) document.removeEventListener('click', docDropdownCloseHandler);
+    docDropdownCloseHandler = function (ev) {
+      if (wrapEl && ev.target && !wrapEl.contains(ev.target)) closeDropdown();
     };
+    document.addEventListener('click', docDropdownCloseHandler);
     if ($('spFullMineToggle')) $('spFullMineToggle').onclick = function () {
       fullOnlyMine = !fullOnlyMine;
       renderFullScheduleCard(mySet, myCount);
